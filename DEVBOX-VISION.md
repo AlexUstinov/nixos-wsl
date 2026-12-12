@@ -70,11 +70,12 @@ flake lock in version control.
 
 ## Configuration boundaries
 
-One version-controlled flake can expose both `nixosConfigurations.<host>` and
-standalone `homeConfigurations.<user>@<host>`. They are built and activated
-independently; Home Manager is not imported as a NixOS module. The flake
-provides a pinned Home Manager CLI for bootstrap, avoiding the reference
-script's separate channel and unpinned installation flow.
+The version-controlled flake exposes reusable system and home builders. Setup
+generates a machine-local flake outside the checkout, with a separate persistent
+settings file. It exposes the WSL system and standalone home configurations
+under `default`. They are built and activated independently; Home Manager is
+not imported as a NixOS module. The local flake provides a pinned Home Manager
+CLI for bootstrap.
 
 Suggested logical layout, with actual names kept simple:
 
@@ -86,12 +87,17 @@ home/linux/               Linux-specific tools and integration
 home/darwin/              future macOS-specific additions
 ```
 
-Keep username, home directory, hostname, platform and optional features in
-host/home definitions, not assumed globally. On macOS, supply the appropriate
-home path and architecture rather than assuming `/home/<user>` or Linux
-packages. Evaluate platform-specific packages and options only on supported
-platforms. The same shared modules should be reusable; identical package
-availability and OS services across platforms are not assumed.
+Keep username, home directory, hostname, platform, Git identity and optional
+overrides in machine-local settings, outside the repository. Unspecified
+options inherit repository defaults, including changes to those defaults; the
+state versions are recorded once instead. Setup never rewrites local settings
+on rerun. These values may still be visible in the Nix store and must not
+contain secrets. On macOS,
+supply the appropriate home path and architecture rather than assuming
+`/home/<user>` or Linux packages. Evaluate platform-specific packages and
+options only on supported platforms. The same shared modules should be
+reusable; identical package availability and OS services across platforms are
+not assumed.
 
 System configuration owns systemd services, WSL integration, daemon and user
 membership. Home Manager owns user shell, Git configuration and user-facing
@@ -132,9 +138,9 @@ Provide, subject to platform availability:
 
 Use declarative configuration for portable shell behavior. Avoid the reference
 aliases that shadow privileged commands or start an SSH agent per invocation.
-Retain WSL's existing SSH-agent integration instead. Credentials and Git
-identity must be supplied by the user, not copied from the repository; keep
-tokens, private keys and other secrets out of the repository and Nix store.
+Retain WSL's existing SSH-agent integration instead. Git identity is supplied
+in machine-local settings; project-local Git configuration can override it.
+Keep tokens, private keys and other secrets out of the repository and Nix store.
 Home Manager should manage only files the user intends it to own, with existing
 files inspected and backed up before activation.
 

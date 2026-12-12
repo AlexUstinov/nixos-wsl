@@ -1,84 +1,125 @@
-# NixOS-WSL dev box
+# Nix dev box
 
-A flake for a NixOS-WSL system and a **standalone** Home Manager configuration.
-The initial target is `au@nixos`; shared home modules are intended to be reused
-on Linux and macOS. See [the dev box vision](DEVBOX-VISION.md) for the design
-and deferred editor/platform validation.
+A flake-based NixOS-WSL system and standalone Home Manager configuration.
+The same setup workflow builds the home configuration on other Linux systems
+and macOS; Windows uses WSL. Native Windows is not supported.
 
-## Configuration
+## Get started
 
-Edit [settings.nix](settings.nix) to select the user, host, architecture, home
-directory, login shell, Docker backend and agent CLIs. Bash is the default
-login shell; zsh with Oh My Zsh is also configured for projects, using the
-Git plugin and `robbyrussell` theme. For a project with a flake, run
-`nix develop -c zsh`, or select zsh as the editor's project terminal.
-Changing the home directory setting does not move an existing user's files.
-
-The `local` backend runs rootful Docker inside WSL. The default adds the user to
-the `docker` group, which grants **root-equivalent access** to that machine,
-including to any agent able to use the socket. Set `dockerGroupAccess = false`
-to use `sudo` instead.
-
-The `desktop` backend enables NixOS-WSL's Docker Desktop integration instead.
-Install and enable Docker Desktop and its WSL integration on Windows separately.
-NixOS-WSL adds the default user to the `docker` group in this mode regardless of
-`dockerGroupAccess`. The two backends have separate images, containers and
-volumes; switching does not migrate or remove data. Check the active Docker
-context/socket after switching.
-
-The selected Claude Code, GitHub Copilot CLI and Antigravity CLI packages are
-unfree; only these package names are allowed by the home package set. Disable
-individual agents in [settings.nix](settings.nix) if not needed. Sign in
-separately; do not put credentials, private keys or other secrets in this
-repository or the Nix store. Configure your own Git identity separately.
-
-## Releases and updates
-
-The flake uses the NixOS 26.11 and matching Home Manager release branches;
-`flake.lock` pins exact revisions. To change releases, update **both** input
-URLs in [flake.nix](flake.nix), review release notes, and update the lock.
-To refresh the currently selected inputs:
+Install Nix first. On a fresh NixOS-WSL install, start a shell with Git and
+flake support, then clone and run setup:
 
 ```bash
-nix flake update
+nix --extra-experimental-features 'nix-command flakes' shell 'github:NixOS/nixpkgs/nixos-26.11#git'
+git clone https://github.com/AlexUstinov/nixos-wsl.git
+cd nixos-wsl
+bash ./setup.sh
 ```
 
-Review the resulting lock changes and build before switching. The
-`systemStateVersion` and `homeStateVersion` settings are compatibility
-baselines, not package versions: do not automatically bump them during an
-upgrade. Newer upstream versions of individual packages may not yet be in the
-stable branch.
+The same commands work on supported Linux and Apple Silicon macOS systems
+with Nix installed. Nixpkgs 26.11 no longer supports Intel macOS; that platform
+requires a separately selected compatible release and has not been validated
+here.
 
-## Build and activate
+Setup creates machine-local settings, checks the repository, locks inputs and
+builds the home configuration. On NixOS-WSL it also builds the system.
+It **does not activate** either configuration: review the printed switch
+commands and any warnings first. Existing Home Manager files may conflict;
+inspect and back them up before switching.
 
-Run these commands from the repository. If user or hostname settings change,
-substitute the corresponding output names.
+## Settings
+
+Settings live in `${XDG_CONFIG_HOME:-$HOME/.config}/nix-devbox/settings.nix`,
+outside the checkout. Setup creates the file only if absent; reruns never
+overwrite it. It copies settings from the previous `nixos-wsl` config directory
+if present, leaving the old file untouched.
+
+The file contains machine-specific values and any overrides you choose.
+Everything else inherits the current defaults in [lib/settings.nix](lib/settings.nix),
+including options added in future updates. A changed repository default affects
+machines that have not overridden it. Remove an override to inherit its default.
+For a new standalone Home Manager environment, setup records the selected
+release as its initial state version. On NixOS-WSL, it attempts to read the
+existing system state version. These versions are stored locally and must not
+automatically change on upgrades. If an existing version cannot be determined,
+setup stops and asks you to enter it in the settings file.
+
+For example:
+
+```nix
+{
+  loginShell = "bash";
+  dockerBackend = "local";
+  agents.claudeCode = false;
+  git = {
+    name = "Example User";
+    email = "user@example.invalid";
+  };
+}
+```
+
+Add these entries to the existing settings rather than replacing detected
+values. Setup imports an existing global Git identity when creating settings.
+If either value is missing it warns; Git requires an explicit identity rather
+than inventing one. Repository-local Git configuration overrides the global
+identity. A project flake may instead set `GIT_AUTHOR_NAME`,
+`GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL` in its
+development shell; these environment variables take precedence while active.
+An existing `~/.gitconfig` can override Home Manager's XDG Git configuration:
+use `git config --show-origin --get user.name` (and `user.email`) to inspect it.
+
+Settings are not committed to this repository, but can be readable in the
+Nix store. Do not put passwords, tokens or private keys in them. Back up the
+local settings separately.
+
+## Shell, containers and agents
+
+Bash is the default login shell; zsh with Oh My Zsh, the Git plugin and the
+`robbyrussell` theme is available for projects. Use `nix develop -c zsh` for
+a project flake or select zsh as the editor's terminal. Dev containers need
+their own shell configuration.
+
+The default WSL Docker backend is a local rootful daemon. Membership in the
+`docker` group provides **root-equivalent access**, including to coding agents;
+set `dockerGroupAccess = false` to require `sudo`. Set `dockerBackend = "desktop"`
+for Docker Desktop integration instead, and enable its WSL integration on
+Windows. NixOS-WSL adds the default user to the Docker group for that backend
+regardless of `dockerGroupAccess`. The two backends have separate images,
+containers and volumes; switching does not migrate or remove data.
+
+Claude Code, GitHub Copilot CLI and Antigravity CLI are enabled by default on
+supported platforms as individually configurable unfree Nix packages. Sign in
+separately. On other platforms their defaults are disabled; enabling an
+unsupported package fails during the build rather than silently skipping it.
+
+## Updates and switching
+
+After updating the checkout, run `bash ./setup.sh` again. It refreshes the
+managed machine flake and its checkout input, then checks and builds before
+replacing the generated files. It does not update unchanged package inputs
+or alter your settings. An uncommitted checkout produces a non-reproducible
+lock; commit the changes and rerun setup to pin the commit.
+
+To test setup migration, reruns and failure handling without activating a
+configuration, run `bash tests/setup.sh`. This builds in the Nix store.
+
+The `release` setting defaults to `26.11` and selects matching Nixpkgs and
+Home Manager release branches. `nixpkgsBranch` optionally overrides the
+Nixpkgs branch for a platform or release. Changing these settings updates the
+corresponding inputs on the next setup. To refresh existing package pins
+without changing release, run the following and then rerun setup:
 
 ```bash
-nix flake check
-nix build .#nixosConfigurations.nixos.config.system.build.toplevel --no-link
-nix build '.#homeConfigurations."au@nixos".activationPackage' --no-link
+nix --extra-experimental-features 'nix-command flakes' flake update nixpkgs home-manager \
+  --flake "${XDG_CONFIG_HOME:-$HOME/.config}/nix-devbox"
+bash ./setup.sh
 ```
 
-**The current machine tracks unstable. Moving it to stable 26.11 is a
-downgrade.** Before activation, review compatibility and stateful data, back up
-important files and `/etc/nixos`, and ensure a known-good system generation can
-be selected from WSL recovery. A system rollback does not undo data migrations.
-Do not activate until the downgrade is judged safe.
+Review release notes and generated lock changes before switching. Moving from
+unstable to stable can be a downgrade; back up data and preserve a known-good
+system generation. Rollbacks do not undo data migrations. Setup warns about a
+detected system downgrade but cannot establish that it is safe.
 
-To activate the system and home separately:
-
-```bash
-sudo nixos-rebuild switch --flake .#nixos
-nix run .#home-manager -- switch --flake '.#au@nixos'
-```
-
-The Home Manager command uses the pinned flake input and requires no channel
-or prior Home Manager installation. Inspect existing shell and Git files for
-conflicts first and back them up; Home Manager will not overwrite conflicting
-unmanaged files by default. Keep authentication outside managed files.
-
-After activation, restart WSL and verify networking, Windows interoperability,
-SSH agent, Docker and Compose, interactive and non-interactive shells, agent
-CLIs and VS Code Remote WSL. VS Code uses `nix-ld` and `wget`; Zed and
-Antigravity editor integration still require real-world validation.
+VS Code Remote WSL uses `nix-ld` and `wget`. Test your editor extensions and
+project workflows after activation; Zed, Antigravity editor integration and
+macOS have not yet been validated on actual devices.

@@ -1,52 +1,58 @@
 {
-  description = "NixOS Configuration";
-  
+  description = "NixOS-WSL and standalone Home Manager dev box";
+
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
-    nixos-wsl.url = "github:nix-community/nixos-wsl";
+    nixos-wsl = {
+      url = "github:nix-community/nixos-wsl";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     home-manager = {
       url = "github:nix-community/home-manager/release-26.11";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    vscode-server.url = "github:nix-community/nixos-vscode-server";
   };
 
-  outputs = inputs@{ self, nixpkgs, nixos-wsl, home-manager, vscode-server, ... }:
+  outputs =
+    { nixpkgs, nixos-wsl, home-manager, ... }:
     let
-      system = "x86_64-linux";
-      version = "26.11";
-      hostname = "nixos";
-      username = "khangvum";
-      dotfiles_path = "/etc/nixos/.dotfiles";
-
-      # Aliases      
+      settings = import ./settings.nix;
+      inherit (settings) system hostname username;
       lib = nixpkgs.lib;
-      pkgs = nixpkgs.legacyPackages.${system};
-    in {
-    nixosConfigurations = {
-      "${hostname}" = lib.nixosSystem {
+      allowedUnfree = [
+        "antigravity-cli"
+        "claude-code"
+        "github-copilot-cli"
+      ];
+      allowUnfreePredicate = package: builtins.elem (lib.getName package) allowedUnfree;
+      pkgs = import nixpkgs {
         inherit system;
+        config = { inherit allowUnfreePredicate; };
+      };
+      mkNixos = hostSettings: lib.nixosSystem {
+        system = hostSettings.system;
+        specialArgs.settings = hostSettings;
         modules = [
+          nixos-wsl.nixosModules.default
           ./configuration.nix
-          nixos-wsl.nixosModules.wsl
-          vscode-server.nixosModules.default
         ];
-        specialArgs = { 
-          inherit system version hostname username dotfiles_path;
-        };
       };
-    };
-
-    homeConfigurations = {
-      "${username}" = home-manager.lib.homeManagerConfiguration {
+      mkHome = homeSettings: home-manager.lib.homeManagerConfiguration {
         inherit pkgs;
-        modules = [
-          ./home.nix
-        ];
-        extraSpecialArgs = { 
-          inherit version username dotfiles_path;
-        };
+        extraSpecialArgs.settings = homeSettings;
+        modules = [ ./home.nix ];
+      };
+    in
+    assert builtins.elem settings.loginShell [ "bash" "zsh" ];
+    assert builtins.elem settings.dockerBackend [ "local" "desktop" ];
+    {
+      nixosConfigurations.${hostname} = mkNixos settings;
+
+      homeConfigurations."${username}@${hostname}" = mkHome settings;
+
+      packages.${system}.home-manager = home-manager.packages.${system}.home-manager;
+      checks.${system}.configuration = import ./tests/configuration.nix {
+        inherit lib pkgs settings mkNixos mkHome;
       };
     };
-  };
 }

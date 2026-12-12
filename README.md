@@ -9,8 +9,9 @@ and deferred editor/platform validation.
 
 Edit [settings.nix](settings.nix) to select the user, host, architecture, home
 directory, login shell, Docker backend and agent CLIs. Bash is the default
-login shell; zsh is also configured for projects. For a project with a flake,
-run `nix develop -c zsh`, or select zsh as the editor's project terminal.
+login shell; zsh with Oh My Zsh is also configured for projects, using the
+Git plugin and `robbyrussell` theme. For a project with a flake, run
+`nix develop -c zsh`, or select zsh as the editor's project terminal.
 Changing the home directory setting does not move an existing user's files.
 
 The `local` backend runs rootful Docker inside WSL. The default adds the user to

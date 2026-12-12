@@ -8,5 +8,10 @@
       ignoreDups = true;
       ignoreSpace = true;
     };
+    oh-my-zsh = {
+      enable = true;
+      plugins = [ "git" ];
+      theme = "robbyrussell";
+    };
   };
 }

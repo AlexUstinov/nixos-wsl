@@ -6,13 +6,14 @@ cache_home=${XDG_CACHE_HOME:-"$HOME/.cache"}
 root=$(mktemp -d "${TMPDIR:-/tmp}/nix-devbox-test.XXXXXXXX")
 cleanup() {
   rm -f "$root/home/config/nixos-wsl/settings.nix" \
-    "$root/home/config/nix-devbox/settings.nix" "$root/home/config/nix-devbox/flake.nix" \
+    "$root/home/config/nix-devbox/settings.nix" "$root/home/config/nix-devbox/git-name.txt" \
+    "$root/home/config/nix-devbox/flake.nix" \
     "$root/home/config/nix-devbox/flake.lock" "$root/settings-before" "$root/flake-before" \
     "$root/lock-before" "$root/invalid-settings" "$root/unmanaged/nix-devbox/flake.nix" \
     "$root/unmanaged-flake" "$root/checkout/setup.sh" "$root/checkout-link" \
     "$root/home-output" "$root/wsl-output" "$root/home/wsl/nix-devbox/settings.nix" \
     "$root/home/wsl/nix-devbox/flake.nix" "$root/home/wsl/nix-devbox/flake.lock" \
-    "$root/state-output" "$root/bin/nix" "$root/home/detection/config/nix-devbox/settings.nix" \
+    "$root/state-output" "$root/dependency-output" "$root/bin/nix" "$root/home/detection/config/nix-devbox/settings.nix" \
     "$root/home/detection/state/nix/profiles/home-manager" \
     "$root/home/detection/state/home-manager/profiles/home-manager" \
     "$root/home/detection/state/home-manager/gcroots/current-home" \
@@ -47,6 +48,11 @@ TEST_REAL_NIX=$(command -v nix)
 cat > "$root/bin/nix" <<'EOF'
 #!/usr/bin/env bash
 unset NIX_STATE_DIR
+if [ "${TEST_MUTATE_DEPENDENCY:-}" = yes ] && [ "${3:-}" = build ]; then
+  "$TEST_REAL_NIX" "$@" || exit
+  printf 'Changed User' > "$TEST_DEPENDENCY"
+  exit
+fi
 exec "$TEST_REAL_NIX" "$@"
 EOF
 chmod +x "$root/bin/nix"
@@ -61,9 +67,10 @@ cat > "$root/home/config/nixos-wsl/settings.nix" <<EOF
   configHome = "$root/home/config";
   homeStateVersion = "25.05";
   agents.claudeCode = false;
-  git = { name = "Fixture User"; email = "fixture@example.invalid"; };
+  git = { name = builtins.readFile ./git-name.txt; email = "fixture@example.invalid"; };
 }
 EOF
+printf 'Fixture User' > "$root/home/config/nix-devbox/git-name.txt"
 
 export HOME="$root/home"
 export XDG_CONFIG_HOME="$root/home/config"
@@ -120,6 +127,21 @@ test "$pins" = unchanged
 
 cp "$flake" "$root/flake-before"
 cp "$lock" "$root/lock-before"
+export TEST_DEPENDENCY="$root/home/config/nix-devbox/git-name.txt"
+if TEST_MUTATE_DEPENDENCY=yes PATH="$root/bin:$PATH" \
+  bash "$repo/setup.sh" > "$root/dependency-output" 2>&1; then
+  printf 'Setup unexpectedly accepted a changing settings dependency.\n' >&2
+  exit 1
+fi
+if ! grep -q 'Settings or their dependencies changed during setup' "$root/dependency-output"; then
+  cat "$root/dependency-output" >&2
+  exit 1
+fi
+cmp "$root/settings-before" "$settings"
+cmp "$root/flake-before" "$flake"
+cmp "$root/lock-before" "$lock"
+printf 'Fixture User' > "$TEST_DEPENDENCY"
+
 printf '\ninvalid Nix syntax\n' >> "$settings"
 cp "$settings" "$root/invalid-settings"
 if bash "$repo/setup.sh"; then

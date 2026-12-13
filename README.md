@@ -144,9 +144,9 @@ development shell; these environment variables take precedence while active.
 An existing `~/.gitconfig` can override Home Manager's XDG Git configuration:
 use `git config --show-origin --get user.name` (and `user.email`) to inspect it.
 
-Settings are not committed to this repository, but can be readable in the
-Nix store. Do not put passwords, tokens or private keys in them. Back up the
-local settings separately.
+Settings and files in their directory may be copied into the readable Nix
+store. Do not put passwords, tokens or private keys there. Back up the local
+settings separately.
 
 ## Shell, containers and agents
 

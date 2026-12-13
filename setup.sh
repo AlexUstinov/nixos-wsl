@@ -45,7 +45,8 @@ fi
 
 stage=$(mktemp -d "$config_dir/.setup.XXXXXXXX")
 cleanup() {
-  rm -f "$stage/new-settings.nix" "$stage/settings.nix" "$stage/flake.nix" "$stage/flake.lock"
+  rm -f "$stage/new-settings.nix" "$stage/settings-source.nix" "$stage/settings.nix" \
+    "$stage/settings.json" "$stage/current-settings.json" "$stage/flake.nix" "$stage/flake.lock"
   rmdir "$stage"
 }
 trap cleanup EXIT
@@ -170,11 +171,14 @@ elif [ -f "$legacy_settings" ]; then
   printf 'Keeping %s; the older settings at %s were not changed.\n' "$settings_file" "$legacy_settings"
 fi
 
-cp "$settings_file" "$stage/settings.nix"
-export NIX_DEVBOX_SETTINGS="$stage/settings.nix"
+cp "$settings_file" "$stage/settings-source.nix"
+export NIX_DEVBOX_SETTINGS="$settings_file"
 settings_expr='
   let devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
   in devbox.lib.resolveSettings (import (builtins.toPath (builtins.getEnv "NIX_DEVBOX_SETTINGS")))'
+"${nix_cmd[@]}" eval --impure --json --expr "$settings_expr" > "$stage/settings.json"
+printf 'builtins.fromJSON (builtins.readFile ./settings.json)\n' > "$stage/settings.nix"
+export NIX_DEVBOX_SETTINGS="$stage/settings.nix"
 
 platform=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).platform")
 system=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).system")
@@ -244,8 +248,17 @@ else
   "${nix_cmd[@]}" build --no-link "$stage#homeConfigurations.default.activationPackage"
 fi
 
-if ! cmp -s "$settings_file" "$stage/settings.nix"; then
+if ! cmp -s "$settings_file" "$stage/settings-source.nix"; then
   printf 'Settings changed during setup; rerun setup to validate the new values.\n' >&2
+  exit 1
+fi
+if ! NIX_DEVBOX_SETTINGS="$settings_file" "${nix_cmd[@]}" eval --impure --json \
+  --expr "$settings_expr" > "$stage/current-settings.json"; then
+  printf 'Could not re-evaluate settings after the build; rerun setup.\n' >&2
+  exit 1
+fi
+if ! cmp -s "$stage/settings.json" "$stage/current-settings.json"; then
+  printf 'Settings or their dependencies changed during setup; rerun setup.\n' >&2
   exit 1
 fi
 

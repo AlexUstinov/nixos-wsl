@@ -159,6 +159,13 @@ Bash is the default login shell; zsh with Oh My Zsh, the Git plugin and the
 a project flake or select zsh as the editor's terminal. Dev containers need
 their own shell configuration.
 
+`direnv` is enabled with `nix-direnv` for both Bash and Zsh. [home.nix](home.nix)
+temporarily patches `nix-direnv` 3.2.0 so `_nix_refresh_gcroots` only touches
+symlinks and does not trigger reload loops with VS Code's `mkhl.direnv`
+extension. Remove that override (and its test in
+[tests/configuration.nix](tests/configuration.nix)) once `nixpkgs` includes a
+`nix-direnv` release containing `nix-community/nix-direnv#790`.
+
 The default WSL Docker backend is a local rootful daemon. Membership in the
 `docker` group provides **root-equivalent access**, including to coding agents;
 set `dockerGroupAccess = false` to require `sudo`. Set `dockerBackend = "desktop"`

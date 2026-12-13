@@ -148,5 +148,43 @@ pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git pk
   test "$(git config --global user.name)" = ${lib.escapeShellArg settings.git.name}
   test "$(git config --global user.useConfigOnly)" = true
 
+  test_layout_dir="$TMPDIR/direnv-layout"
+  mkdir -p "$test_layout_dir/flake-inputs"
+  ln -s /dev/null "$test_layout_dir/flake-profile-abc"
+  printf 'cached flake env\n' > "$test_layout_dir/flake-profile-abc.rc"
+  ln -s /dev/null "$test_layout_dir/flake-inputs/input1"
+  ln -s /dev/null "$test_layout_dir/nix-profile-def"
+  printf 'cached nix env\n' > "$test_layout_dir/nix-profile-def.rc"
+  touch -h -d '2020-01-01T00:00:00Z' \
+    "$test_layout_dir/flake-profile-abc" \
+    "$test_layout_dir/flake-profile-abc.rc" \
+    "$test_layout_dir/flake-inputs/input1" \
+    "$test_layout_dir/nix-profile-def" \
+    "$test_layout_dir/nix-profile-def.rc"
+  old_mtime=$(stat -c %Y "$test_layout_dir/flake-profile-abc.rc")
+
+  (
+    log_status() { printf '%s\n' "$*"; }
+    direnv_layout_dir() { printf '%s\n' "$test_layout_dir"; }
+    source ${home.programs.direnv.nix-direnv.package}/share/nix-direnv/direnvrc
+    _nix_refresh_gcroots
+  )
+
+  test "$(stat -c %Y "$test_layout_dir/flake-profile-abc.rc")" = "$old_mtime"
+  test "$(stat -c %Y "$test_layout_dir/nix-profile-def.rc")" = "$old_mtime"
+  test "$(stat -c %Y "$test_layout_dir/flake-profile-abc")" -gt "$old_mtime"
+  test "$(stat -c %Y "$test_layout_dir/flake-inputs/input1")" -gt "$old_mtime"
+  test "$(stat -c %Y "$test_layout_dir/nix-profile-def")" -gt "$old_mtime"
+
+  empty_layout="$TMPDIR/direnv-empty"
+  mkdir -p "$empty_layout"
+  empty_out=$(
+    log_status() { printf '%s\n' "$*"; }
+    direnv_layout_dir() { printf '%s\n' "$empty_layout"; }
+    source ${home.programs.direnv.nix-direnv.package}/share/nix-direnv/direnvrc
+    _nix_refresh_gcroots
+  )
+  test -z "$empty_out"
+
   touch "$out"
 ''

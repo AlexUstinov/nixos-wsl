@@ -24,6 +24,7 @@ legacy_settings="$config_root/nixos-wsl/settings.nix"
 nix_cmd=(nix --extra-experimental-features 'nix-command flakes')
 
 mkdir -p "$config_dir"
+config_root=$(CDPATH= cd -P "$config_root" && pwd -P)
 config_dir=$(CDPATH= cd -P "$config_dir" && pwd -P)
 case "$config_dir/" in
   "$repo/"*)
@@ -60,6 +61,7 @@ if [ ! -e "$settings_file" ]; then
     export NIX_DEVBOX_HOSTNAME
     NIX_DEVBOX_HOSTNAME=$(hostname -s)
     export NIX_DEVBOX_HOME="$HOME"
+    export NIX_DEVBOX_CONFIG_HOME="$config_root"
     export NIX_DEVBOX_SYSTEM
     NIX_DEVBOX_SYSTEM=$("${nix_cmd[@]}" eval --impure --raw --expr builtins.currentSystem)
     export NIX_DEVBOX_PLATFORM=home
@@ -101,6 +103,7 @@ if [ ! -e "$settings_file" ]; then
             username = builtins.getEnv "NIX_DEVBOX_USERNAME";
             hostname = builtins.getEnv "NIX_DEVBOX_HOSTNAME";
             homeDirectory = builtins.getEnv "NIX_DEVBOX_HOME";
+            configHome = builtins.getEnv "NIX_DEVBOX_CONFIG_HOME";
           };
         in settings.release')
     fi
@@ -150,6 +153,11 @@ settings_expr='
 
 platform=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).platform")
 system=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).system")
+config_home=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).configHome")
+if [ ! -d "$config_home" ] || [ "$(CDPATH= cd -P "$config_home" && pwd -P)" != "$config_root" ]; then
+  printf 'Set configHome in %s to the current config directory: %s\n' "$settings_file" "$config_root" >&2
+  exit 1
+fi
 home_state=$("${nix_cmd[@]}" eval --impure --raw --expr \
   "let s = ($settings_expr); in if s.homeStateVersion == null then \"\" else s.homeStateVersion")
 system_state=$("${nix_cmd[@]}" eval --impure --raw --expr \

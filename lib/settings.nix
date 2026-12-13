@@ -12,6 +12,10 @@ in
     username = mkOption { type = nonEmpty; };
     hostname = mkOption { type = nonEmpty; };
     homeDirectory = mkOption { type = nonEmpty; };
+    configHome = mkOption {
+      type = types.addCheck nonEmpty (value: lib.hasPrefix "/" value);
+      default = "${config.homeDirectory}/.config";
+    };
     platform = mkOption {
       type = types.enum [ "wsl" "home" ];
       default = "wsl";

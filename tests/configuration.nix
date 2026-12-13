@@ -1,4 +1,4 @@
-{ lib, pkgs, mkNixos, mkHome, resolveSettings, renderMachineFlake }:
+{ lib, pkgs, mkNixos, mkHome, resolveSettings, renderMachineFlake, initialSettings }:
 
 let
   settings = {
@@ -47,6 +47,10 @@ let
   packageNames = config: map lib.getName config.home.packages;
   agents = [ "claude-code" "github-copilot-cli" "antigravity-cli" ];
   withoutGit = (mkHome (settings // { git = { }; })).config;
+  customConfig = (mkHome (settings // {
+    platform = "home";
+    configHome = "${settings.homeDirectory}/.custom-config";
+  })).config;
   partial = resolveSettings (settings // { agents.claudeCode = false; });
   invalid = builtins.tryEval (builtins.deepSeq (resolveSettings (settings // { unknownOption = true; })) true);
   linuxFlake = renderMachineFlake { repo = "/tmp/dev box"; settings = resolveSettings settings; };
@@ -57,6 +61,14 @@ let
   customFlake = renderMachineFlake {
     repo = "/tmp/devbox";
     settings = resolveSettings (settings // { release = "26.05"; nixpkgsBranch = "nixpkgs-26.05-darwin"; });
+  };
+  initial = initialSettings {
+    inherit (settings) system platform username hostname homeDirectory;
+    configHome = "${settings.homeDirectory}/.custom-config";
+    systemStateVersion = "26.11";
+    homeStateVersion = "26.11";
+    gitName = "";
+    gitEmail = "";
   };
 in
 assert local.wsl.enable && local.wsl.ssh-agent.enable;
@@ -90,6 +102,9 @@ assert lib.hasInfix "nixpkgs-26.05-darwin" customFlake;
 assert withoutGit.programs.git.settings.user.useConfigOnly;
 assert !(withoutGit.programs.git.settings.user ? name);
 assert !(withoutGit.programs.git.settings.user ? email);
+assert customConfig.xdg.configHome == "${settings.homeDirectory}/.custom-config";
+assert customConfig.home.sessionVariables.XDG_CONFIG_HOME == customConfig.xdg.configHome;
+assert lib.hasInfix ''configHome = "/home/example/.custom-config";'' initial;
 assert lib.all (name: builtins.elem name (packageNames home)) agents;
 assert lib.all (name: !(builtins.elem name (packageNames withoutAgents))) agents;
 pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git ]; } ''
@@ -109,6 +124,12 @@ pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git ];
     "Shell Author <shell@example.invalid> "*) ;;
     *) exit 1 ;;
   esac
+  mkdir -p "$HOME/.custom-config/git"
+  cp ${customConfig.home.activationPackage}/home-files/.custom-config/git/config "$HOME/.custom-config/git/config"
+  unset GIT_CONFIG_GLOBAL
+  export XDG_CONFIG_HOME="$HOME/.custom-config"
+  test "$(git config --global user.name)" = ${lib.escapeShellArg settings.git.name}
+  test "$(git config --global user.useConfigOnly)" = true
 
   touch "$out"
 ''

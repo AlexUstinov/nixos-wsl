@@ -1,11 +1,12 @@
 { lib }:
 
-{ system, platform, username, hostname, homeDirectory, systemStateVersion, homeStateVersion, gitName, gitEmail }:
+{ system, platform, username, hostname, homeDirectory, configHome, systemStateVersion, homeStateVersion, gitName, gitEmail }:
 
 let
   settings = {
     inherit system platform username hostname homeDirectory;
   }
+  // lib.optionalAttrs (configHome != "${homeDirectory}/.config") { inherit configHome; }
   // lib.optionalAttrs (systemStateVersion != "") { systemStateVersion = systemStateVersion; }
   // lib.optionalAttrs (homeStateVersion != "") { homeStateVersion = homeStateVersion; }
   // lib.optionalAttrs (gitName != "" || gitEmail != "") {

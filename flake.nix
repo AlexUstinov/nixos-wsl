@@ -77,7 +77,7 @@
         inherit mkNixos mkHome resolveSettings renderMachineFlake initialSettings;
       };
       checks.x86_64-linux.configuration = import ./tests/configuration.nix {
-        inherit lib mkNixos mkHome resolveSettings renderMachineFlake;
+        inherit lib mkNixos mkHome resolveSettings renderMachineFlake initialSettings;
         pkgs = mkPkgs "x86_64-linux";
       };
     };

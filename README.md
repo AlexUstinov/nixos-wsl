@@ -103,6 +103,10 @@ outside the checkout. Setup creates the file only if absent; reruns never
 overwrite it. It copies settings from the previous `nixos-wsl` config directory
 if present, leaving the old file untouched. Setup refuses a config directory
 inside the checkout, including through a symlink.
+Set `configHome` to the same absolute path as `XDG_CONFIG_HOME` if using a
+nondefault config directory. Keep that environment variable consistent when
+running setup; Home Manager exports the selected path in its sessions.
+Home Manager-managed config files must be inside the home directory.
 
 The file contains machine-specific values and any overrides you choose.
 Everything else inherits the current defaults in [lib/settings.nix](lib/settings.nix),

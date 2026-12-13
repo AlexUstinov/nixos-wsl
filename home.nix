@@ -10,6 +10,8 @@
   home.username = settings.username;
   home.homeDirectory = settings.homeDirectory;
   home.stateVersion = settings.homeStateVersion;
+  xdg.configHome = settings.configHome;
+  home.sessionVariables.XDG_CONFIG_HOME = settings.configHome;
 
   home.packages =
     (with pkgs; [

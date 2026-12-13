@@ -5,31 +5,32 @@ repo=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd -P)
 cache_home=${XDG_CACHE_HOME:-"$HOME/.cache"}
 root=$(mktemp -d "${TMPDIR:-/tmp}/nix-devbox-test.XXXXXXXX")
 cleanup() {
-  rm -f "$root/config/nixos-wsl/settings.nix" \
-    "$root/config/nix-devbox/settings.nix" "$root/config/nix-devbox/flake.nix" \
-    "$root/config/nix-devbox/flake.lock" "$root/settings-before" "$root/flake-before" \
+  rm -f "$root/home/config/nixos-wsl/settings.nix" \
+    "$root/home/config/nix-devbox/settings.nix" "$root/home/config/nix-devbox/flake.nix" \
+    "$root/home/config/nix-devbox/flake.lock" "$root/settings-before" "$root/flake-before" \
     "$root/lock-before" "$root/invalid-settings" "$root/unmanaged/nix-devbox/flake.nix" \
     "$root/unmanaged-flake" "$root/checkout/setup.sh" "$root/checkout-link" \
-    "$root/home-output" "$root/wsl-output" "$root/wsl/nix-devbox/settings.nix" \
-    "$root/wsl/nix-devbox/flake.nix" "$root/wsl/nix-devbox/flake.lock"
-  if ! rmdir "$root/config/nixos-wsl" "$root/config/nix-devbox" "$root/config" \
+    "$root/home-output" "$root/wsl-output" "$root/home/wsl/nix-devbox/settings.nix" \
+    "$root/home/wsl/nix-devbox/flake.nix" "$root/home/wsl/nix-devbox/flake.lock"
+  if ! rmdir "$root/home/config/nixos-wsl" "$root/home/config/nix-devbox" "$root/home/config" \
     "$root/unmanaged/nix-devbox" "$root/unmanaged" "$root/checkout/nix-devbox" \
-    "$root/checkout" "$root/wsl/nix-devbox" "$root/wsl" "$root/home" "$root"; then
+    "$root/checkout" "$root/home/wsl/nix-devbox" "$root/home/wsl" "$root/home" "$root"; then
     printf 'Could not remove all setup test files under %s\n' "$root" >&2
   fi
 }
 trap cleanup EXIT
 
-mkdir -p "$root/home" "$root/config/nixos-wsl" "$root/config/nix-devbox" \
-  "$root/unmanaged/nix-devbox" "$root/checkout/nix-devbox" "$root/wsl/nix-devbox"
+mkdir -p "$root/home/config/nixos-wsl" "$root/home/config/nix-devbox" \
+  "$root/unmanaged/nix-devbox" "$root/checkout/nix-devbox" "$root/home/wsl/nix-devbox"
 system=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr builtins.currentSystem)
-cat > "$root/config/nixos-wsl/settings.nix" <<EOF
+cat > "$root/home/config/nixos-wsl/settings.nix" <<EOF
 {
   system = "$system";
   platform = "home";
   hostname = "fixture";
   username = "fixture";
-  homeDirectory = "/home/fixture";
+  homeDirectory = "$root/home";
+  configHome = "$root/home/config";
   homeStateVersion = "25.05";
   agents.claudeCode = false;
   git = { name = "Fixture User"; email = "fixture@example.invalid"; };
@@ -37,11 +38,11 @@ cat > "$root/config/nixos-wsl/settings.nix" <<EOF
 EOF
 
 export HOME="$root/home"
-export XDG_CONFIG_HOME="$root/config"
+export XDG_CONFIG_HOME="$root/home/config"
 export XDG_CACHE_HOME="$cache_home"
-settings="$root/config/nix-devbox/settings.nix"
-flake="$root/config/nix-devbox/flake.nix"
-lock="$root/config/nix-devbox/flake.lock"
+settings="$root/home/config/nix-devbox/settings.nix"
+flake="$root/home/config/nix-devbox/flake.nix"
+lock="$root/home/config/nix-devbox/flake.lock"
 
 bash "$repo/setup.sh" | tee "$root/home-output"
 grep -q 'Switch the home configuration' "$root/home-output"
@@ -49,26 +50,26 @@ if grep -q 'nixos-rebuild switch' "$root/home-output"; then
   printf 'Standalone setup printed a NixOS switch command.\n' >&2
   exit 1
 fi
-export TEST_FLAKE="$root/config/nix-devbox"
+export TEST_FLAKE="$root/home/config/nix-devbox"
 outputs=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr '
   let f = builtins.getFlake (builtins.getEnv "TEST_FLAKE");
   in if f ? homeConfigurations && f ? packages && !(f ? nixosConfigurations)
      then "ok" else "unexpected"')
 test "$outputs" = ok
-cmp "$root/config/nixos-wsl/settings.nix" "$settings"
+cmp "$root/home/config/nixos-wsl/settings.nix" "$settings"
 cp "$settings" "$root/settings-before"
 cp "$lock" "$root/lock-before"
 printf '\n# stale generated configuration\n' >> "$flake"
 bash "$repo/setup.sh"
 cmp "$root/settings-before" "$settings"
-cmp "$root/config/nixos-wsl/settings.nix" "$settings"
+cmp "$root/home/config/nixos-wsl/settings.nix" "$settings"
 if grep -q '^# stale generated configuration$' "$flake"; then
   printf 'Setup did not refresh the generated flake.\n' >&2
   exit 1
 fi
 
 git_name=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
-  "$root/config/nix-devbox#homeConfigurations.default.config.programs.git.settings.user.name")
+  "$root/home/config/nix-devbox#homeConfigurations.default.config.programs.git.settings.user.name")
 test "$git_name" = "Fixture User"
 export TEST_REPO="$repo" TEST_SETTINGS="$settings"
 agents=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr '
@@ -124,32 +125,33 @@ fi
 test ! -e "$root/checkout/nix-devbox/settings.nix"
 
 if [ "$(uname -s)" = Linux ] && [ -e /run/WSL ] && [ -e /etc/NIXOS ]; then
-  cat > "$root/wsl/nix-devbox/settings.nix" <<EOF
+  cat > "$root/home/wsl/nix-devbox/settings.nix" <<EOF
 {
   system = "$system";
   platform = "wsl";
   hostname = "fixture";
   username = "fixture";
-  homeDirectory = "/home/fixture";
+  homeDirectory = "$root/home";
+  configHome = "$root/home/wsl";
   systemStateVersion = "26.11";
   homeStateVersion = "25.05";
   git = { name = "Fixture User"; email = "fixture@example.invalid"; };
 }
 EOF
-  XDG_CONFIG_HOME="$root/wsl" bash "$repo/setup.sh" | tee "$root/wsl-output"
+  XDG_CONFIG_HOME="$root/home/wsl" bash "$repo/setup.sh" | tee "$root/wsl-output"
   grep -q 'nixos-rebuild switch' "$root/wsl-output"
   if grep -q 'Switch the home configuration' "$root/wsl-output"; then
     printf 'WSL setup printed a standalone home switch command.\n' >&2
     exit 1
   fi
-  export TEST_FLAKE="$root/wsl/nix-devbox"
+  export TEST_FLAKE="$root/home/wsl/nix-devbox"
   outputs=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr '
     let f = builtins.getFlake (builtins.getEnv "TEST_FLAKE");
     in if f ? nixosConfigurations && !(f ? homeConfigurations) && !(f ? packages)
        then "ok" else "unexpected"')
   test "$outputs" = ok
   git_name=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
-    "$root/wsl/nix-devbox#nixosConfigurations.default.config.home-manager.users.fixture.programs.git.settings.user.name")
+    "$root/home/wsl/nix-devbox#nixosConfigurations.default.config.home-manager.users.fixture.programs.git.settings.user.name")
   test "$git_name" = "Fixture User"
 fi
 printf 'Setup integration tests passed.\n'

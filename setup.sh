@@ -20,7 +20,6 @@ case "$config_root" in
   *) printf 'XDG_CONFIG_HOME must be an absolute path.\n' >&2; exit 1 ;;
 esac
 config_dir="$config_root/nix-devbox"
-legacy_settings="$config_root/nixos-wsl/settings.nix"
 nix_cmd=(nix --extra-experimental-features 'nix-command flakes')
 
 mkdir -p "$config_dir"
@@ -43,142 +42,134 @@ if [ ! -e "$config_dir/flake.nix" ] && [ -e "$config_dir/flake.lock" ]; then
   exit 1
 fi
 
-stage=$(mktemp -d "$config_dir/.setup.XXXXXXXX")
+stage=$(mktemp -d "$config_root/.nix-devbox-setup.XXXXXXXX")
 cleanup() {
-  rm -f "$stage/new-settings.nix" "$stage/settings-source.nix" "$stage/settings.nix" \
-    "$stage/settings.json" "$stage/current-settings.json" "$stage/flake.nix" "$stage/flake.lock"
-  rmdir "$stage"
+  rm -rf -- "$stage"
 }
 trap cleanup EXIT
 
 export NIX_DEVBOX_REPO="$repo"
 if [ ! -e "$settings_file" ]; then
-  if [ -f "$legacy_settings" ]; then
-    cp -p "$legacy_settings" "$stage/new-settings.nix"
-    printf 'Preserving settings from %s\n' "$legacy_settings"
-  else
-    export NIX_DEVBOX_USERNAME
-    NIX_DEVBOX_USERNAME=$(id -un)
-    export NIX_DEVBOX_HOSTNAME
-    NIX_DEVBOX_HOSTNAME=$(hostname -s)
-    export NIX_DEVBOX_HOME="$HOME"
-    export NIX_DEVBOX_CONFIG_HOME="$config_root"
-    export NIX_DEVBOX_SYSTEM
-    NIX_DEVBOX_SYSTEM=$("${nix_cmd[@]}" eval --impure --raw --expr builtins.currentSystem)
-    export NIX_DEVBOX_PLATFORM=home
-    export NIX_DEVBOX_SYSTEM_STATE=
-    if [ "$(uname -s)" = Linux ] && [ -e /run/WSL ] && [ -e /etc/NIXOS ]; then
-      NIX_DEVBOX_PLATFORM=wsl
-      if [ -f /etc/nixos/flake.nix ]; then
-        if NIX_DEVBOX_SYSTEM_STATE=$("${nix_cmd[@]}" eval --offline --no-write-lock-file --raw \
-          "/etc/nixos#nixosConfigurations.\"$NIX_DEVBOX_HOSTNAME\".config.system.stateVersion" 2>/dev/null); then
-          :
-        else
-          NIX_DEVBOX_SYSTEM_STATE=
-        fi
-      fi
-      if [ -z "$NIX_DEVBOX_SYSTEM_STATE" ] && command -v nixos-option >/dev/null 2>&1; then
-        if state_output=$(nixos-option --extra-experimental-features 'nix-command flakes' system.stateVersion 2>/dev/null); then
-          NIX_DEVBOX_SYSTEM_STATE=$(printf '%s\n' "$state_output" | awk '/^Value:/{getline; gsub(/[ "]/, ""); print; exit}')
-        fi
-      fi
-      if ! [[ "$NIX_DEVBOX_SYSTEM_STATE" =~ ^[0-9][0-9]\.[0-9][0-9]$ ]]; then
+  export NIX_DEVBOX_USERNAME
+  NIX_DEVBOX_USERNAME=$(id -un)
+  export NIX_DEVBOX_HOSTNAME
+  NIX_DEVBOX_HOSTNAME=$(hostname -s)
+  export NIX_DEVBOX_HOME="$HOME"
+  export NIX_DEVBOX_CONFIG_HOME="$config_root"
+  export NIX_DEVBOX_SYSTEM
+  NIX_DEVBOX_SYSTEM=$("${nix_cmd[@]}" eval --impure --raw --expr builtins.currentSystem)
+  export NIX_DEVBOX_PLATFORM=home
+  export NIX_DEVBOX_SYSTEM_STATE=
+  if [ "$(uname -s)" = Linux ] && [ -e /run/WSL ] && [ -e /etc/NIXOS ]; then
+    NIX_DEVBOX_PLATFORM=wsl
+    if [ -f /etc/nixos/flake.nix ]; then
+      if NIX_DEVBOX_SYSTEM_STATE=$("${nix_cmd[@]}" eval --offline --no-write-lock-file --raw \
+        "/etc/nixos#nixosConfigurations.\"$NIX_DEVBOX_HOSTNAME\".config.system.stateVersion" 2>/dev/null); then
+        :
+      else
         NIX_DEVBOX_SYSTEM_STATE=
-        printf 'Could not detect system.stateVersion; set systemStateVersion in %s before building.\n' "$settings_file" >&2
       fi
     fi
-
-    export NIX_DEVBOX_HOME_STATE=
-    state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
-    nix_state_dir=${NIX_STATE_DIR:-/nix/var/nix}
-    existing_home_manager=false
-    for marker in \
-      "$state_home/nix/profiles/home-manager" \
-      "$state_home/home-manager/profiles/home-manager" \
-      "$state_home/home-manager/gcroots/current-home" \
-      "$nix_state_dir/profiles/per-user/$NIX_DEVBOX_USERNAME/home-manager" \
-      "$nix_state_dir/gcroots/per-user/$NIX_DEVBOX_USERNAME/current-home" \
-      "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" \
-      "/etc/profiles/per-user/$NIX_DEVBOX_USERNAME/etc/profile.d/hm-session-vars.sh" \
-      "$config_root/home-manager/home.nix"; do
-      if [ -e "$marker" ] || [ -L "$marker" ]; then
-        existing_home_manager=true
-        break
+    if [ -z "$NIX_DEVBOX_SYSTEM_STATE" ] && command -v nixos-option >/dev/null 2>&1; then
+      if state_output=$(nixos-option --extra-experimental-features 'nix-command flakes' system.stateVersion 2>/dev/null); then
+        NIX_DEVBOX_SYSTEM_STATE=$(printf '%s\n' "$state_output" | awk '/^Value:/{getline; gsub(/[ "]/, ""); print; exit}')
       fi
-    done
-    if [ "$existing_home_manager" = false ] && command -v home-manager >/dev/null 2>&1; then
+    fi
+    if ! [[ "$NIX_DEVBOX_SYSTEM_STATE" =~ ^[0-9][0-9]\.[0-9][0-9]$ ]]; then
+      NIX_DEVBOX_SYSTEM_STATE=
+      printf 'Could not detect system.stateVersion; set systemStateVersion in %s before building.\n' "$settings_file" >&2
+    fi
+  fi
+
+  export NIX_DEVBOX_HOME_STATE=
+  state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
+  nix_state_dir=${NIX_STATE_DIR:-/nix/var/nix}
+  existing_home_manager=false
+  for marker in \
+    "$state_home/nix/profiles/home-manager" \
+    "$state_home/home-manager/profiles/home-manager" \
+    "$state_home/home-manager/gcroots/current-home" \
+    "$nix_state_dir/profiles/per-user/$NIX_DEVBOX_USERNAME/home-manager" \
+    "$nix_state_dir/gcroots/per-user/$NIX_DEVBOX_USERNAME/current-home" \
+    "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" \
+    "/etc/profiles/per-user/$NIX_DEVBOX_USERNAME/etc/profile.d/hm-session-vars.sh" \
+    "$config_root/home-manager/home.nix"; do
+    if [ -e "$marker" ] || [ -L "$marker" ]; then
+      existing_home_manager=true
+      break
+    fi
+  done
+  if [ "$existing_home_manager" = false ] && command -v home-manager >/dev/null 2>&1; then
+    existing_home_manager=true
+  fi
+  if [ "$existing_home_manager" = false ] && [ "$(uname -s)" = Linux ] &&
+     command -v systemctl >/dev/null 2>&1 && command -v systemd-escape >/dev/null 2>&1; then
+    service_user=$(systemd-escape "$NIX_DEVBOX_USERNAME")
+    if systemctl --quiet is-enabled "home-manager-$service_user.service" 2>/dev/null ||
+       { user_service=$(systemctl --user show --property=ExecStart --value home-manager.service 2>/dev/null) &&
+         [ -n "$user_service" ]; }; then
       existing_home_manager=true
     fi
-    if [ "$existing_home_manager" = false ] && [ "$(uname -s)" = Linux ] &&
-       command -v systemctl >/dev/null 2>&1 && command -v systemd-escape >/dev/null 2>&1; then
-      service_user=$(systemd-escape "$NIX_DEVBOX_USERNAME")
-      if systemctl --quiet is-enabled "home-manager-$service_user.service" 2>/dev/null ||
-         systemctl --user --quiet is-enabled home-manager.service 2>/dev/null; then
-        existing_home_manager=true
-      fi
-    fi
-    if [ "$existing_home_manager" = true ]; then
-      printf 'Existing Home Manager profile detected; set its homeStateVersion in %s.\n' "$settings_file" >&2
-    else
-      NIX_DEVBOX_HOME_STATE=$("${nix_cmd[@]}" eval --impure --raw --expr '
-        let
-          devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
-          settings = devbox.lib.resolveSettings {
-            system = builtins.getEnv "NIX_DEVBOX_SYSTEM";
-            platform = builtins.getEnv "NIX_DEVBOX_PLATFORM";
-            username = builtins.getEnv "NIX_DEVBOX_USERNAME";
-            hostname = builtins.getEnv "NIX_DEVBOX_HOSTNAME";
-            homeDirectory = builtins.getEnv "NIX_DEVBOX_HOME";
-          };
-        in settings.release')
-    fi
-
-    git_global_value() {
-      local value status
-      if value=$(git config --global --get "$1"); then
-        printf '%s' "$value"
-      else
-        status=$?
-        if [ "$status" -ne 1 ]; then return "$status"; fi
-      fi
-    }
-    export NIX_DEVBOX_GIT_NAME
-    NIX_DEVBOX_GIT_NAME=$(git_global_value user.name)
-    export NIX_DEVBOX_GIT_EMAIL
-    NIX_DEVBOX_GIT_EMAIL=$(git_global_value user.email)
-
-    "${nix_cmd[@]}" eval --impure --raw --expr '
-      let devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
-      in devbox.lib.initialSettings {
-        system = builtins.getEnv "NIX_DEVBOX_SYSTEM";
-        platform = builtins.getEnv "NIX_DEVBOX_PLATFORM";
-        username = builtins.getEnv "NIX_DEVBOX_USERNAME";
-        hostname = builtins.getEnv "NIX_DEVBOX_HOSTNAME";
-        homeDirectory = builtins.getEnv "NIX_DEVBOX_HOME";
-        configHome = builtins.getEnv "NIX_DEVBOX_CONFIG_HOME";
-        systemStateVersion = builtins.getEnv "NIX_DEVBOX_SYSTEM_STATE";
-        homeStateVersion = builtins.getEnv "NIX_DEVBOX_HOME_STATE";
-        gitName = builtins.getEnv "NIX_DEVBOX_GIT_NAME";
-        gitEmail = builtins.getEnv "NIX_DEVBOX_GIT_EMAIL";
-      }' > "$stage/new-settings.nix"
   fi
+  if [ "$existing_home_manager" = true ]; then
+    printf 'Existing Home Manager profile detected; set its homeStateVersion in %s.\n' "$settings_file" >&2
+  else
+    NIX_DEVBOX_HOME_STATE=$("${nix_cmd[@]}" eval --impure --raw --expr '
+      let
+        devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
+        settings = devbox.lib.resolveSettings {
+          system = builtins.getEnv "NIX_DEVBOX_SYSTEM";
+          platform = builtins.getEnv "NIX_DEVBOX_PLATFORM";
+          username = builtins.getEnv "NIX_DEVBOX_USERNAME";
+          hostname = builtins.getEnv "NIX_DEVBOX_HOSTNAME";
+          homeDirectory = builtins.getEnv "NIX_DEVBOX_HOME";
+        };
+      in settings.release')
+  fi
+
+  git_global_value() {
+    local value status
+    if value=$(git config --global --get "$1"); then
+      printf '%s' "$value"
+    else
+      status=$?
+      if [ "$status" -ne 1 ]; then return "$status"; fi
+    fi
+  }
+  export NIX_DEVBOX_GIT_NAME
+  NIX_DEVBOX_GIT_NAME=$(git_global_value user.name)
+  export NIX_DEVBOX_GIT_EMAIL
+  NIX_DEVBOX_GIT_EMAIL=$(git_global_value user.email)
+
+  "${nix_cmd[@]}" eval --impure --raw --expr '
+    let devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
+    in devbox.lib.initialSettings {
+      system = builtins.getEnv "NIX_DEVBOX_SYSTEM";
+      platform = builtins.getEnv "NIX_DEVBOX_PLATFORM";
+      username = builtins.getEnv "NIX_DEVBOX_USERNAME";
+      hostname = builtins.getEnv "NIX_DEVBOX_HOSTNAME";
+      homeDirectory = builtins.getEnv "NIX_DEVBOX_HOME";
+      configHome = builtins.getEnv "NIX_DEVBOX_CONFIG_HOME";
+      systemStateVersion = builtins.getEnv "NIX_DEVBOX_SYSTEM_STATE";
+      homeStateVersion = builtins.getEnv "NIX_DEVBOX_HOME_STATE";
+      gitName = builtins.getEnv "NIX_DEVBOX_GIT_NAME";
+      gitEmail = builtins.getEnv "NIX_DEVBOX_GIT_EMAIL";
+    }' > "$stage/new-settings.nix"
   if ! ln "$stage/new-settings.nix" "$settings_file"; then
     printf 'Could not create %s; it may already exist.\n' "$settings_file" >&2
     exit 1
   fi
   printf 'Created %s. Edit it to override repository defaults.\n' "$settings_file"
-elif [ -f "$legacy_settings" ]; then
-  printf 'Keeping %s; the older settings at %s were not changed.\n' "$settings_file" "$legacy_settings"
 fi
 
 cp "$settings_file" "$stage/settings-source.nix"
+mkdir "$stage/flake"
+cp -R "$config_dir/." "$stage/flake/"
 export NIX_DEVBOX_SETTINGS="$settings_file"
 settings_expr='
   let devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
   in devbox.lib.resolveSettings (import (builtins.toPath (builtins.getEnv "NIX_DEVBOX_SETTINGS")))'
 "${nix_cmd[@]}" eval --impure --json --expr "$settings_expr" > "$stage/settings.json"
-printf 'builtins.fromJSON (builtins.readFile ./settings.json)\n' > "$stage/settings.nix"
-export NIX_DEVBOX_SETTINGS="$stage/settings.nix"
 
 platform=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).platform")
 system=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).system")
@@ -223,11 +214,7 @@ fi
   let
     devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
     settings = devbox.lib.resolveSettings (import (builtins.toPath (builtins.getEnv "NIX_DEVBOX_SETTINGS")));
-  in devbox.lib.renderMachineFlake { repo = builtins.getEnv "NIX_DEVBOX_REPO"; inherit settings; }' > "$stage/flake.nix"
-
-if [ -f "$config_dir/flake.lock" ]; then
-  cp "$config_dir/flake.lock" "$stage/flake.lock"
-fi
+  in devbox.lib.renderMachineFlake { repo = builtins.getEnv "NIX_DEVBOX_REPO"; inherit settings; }' > "$stage/flake/flake.nix"
 
 dirty=$(git -C "$repo" status --porcelain --untracked-files=no)
 if [ -n "$dirty" ]; then
@@ -238,14 +225,22 @@ printf 'Checking the repository configuration...\n'
 "${nix_cmd[@]}" flake check "$repo"
 printf 'Updating the machine flake and building configurations...\n'
 if [ -n "$dirty" ]; then
-  "${nix_cmd[@]}" flake update --allow-dirty-locks devbox --flake "$stage"
+  "${nix_cmd[@]}" flake update --allow-dirty-locks devbox --flake "$stage/flake"
 else
-  "${nix_cmd[@]}" flake update devbox --flake "$stage"
+  "${nix_cmd[@]}" flake update devbox --flake "$stage/flake"
+fi
+if ! "${nix_cmd[@]}" eval --json "$stage/flake#devboxSettings" > "$stage/pure-settings.json"; then
+  printf 'Could not evaluate settings under pure flake evaluation: %s\n' "$settings_file" >&2
+  exit 1
+fi
+if ! cmp -s "$stage/settings.json" "$stage/pure-settings.json"; then
+  printf 'Settings differ under pure flake evaluation; remove impure dependencies from %s.\n' "$settings_file" >&2
+  exit 1
 fi
 if [ "$platform" = wsl ]; then
-  "${nix_cmd[@]}" build --no-link "$stage#nixosConfigurations.default.config.system.build.toplevel"
+  "${nix_cmd[@]}" build --no-link "$stage/flake#nixosConfigurations.default.config.system.build.toplevel"
 else
-  "${nix_cmd[@]}" build --no-link "$stage#homeConfigurations.default.activationPackage"
+  "${nix_cmd[@]}" build --no-link "$stage/flake#homeConfigurations.default.activationPackage"
 fi
 
 if ! cmp -s "$settings_file" "$stage/settings-source.nix"; then
@@ -262,8 +257,8 @@ if ! cmp -s "$stage/settings.json" "$stage/current-settings.json"; then
   exit 1
 fi
 
-mv "$stage/flake.nix" "$config_dir/flake.nix"
-mv "$stage/flake.lock" "$config_dir/flake.lock"
+mv "$stage/flake/flake.nix" "$config_dir/flake.nix"
+mv "$stage/flake/flake.lock" "$config_dir/flake.lock"
 
 if [ "$platform" = wsl ] && command -v nixos-version >/dev/null 2>&1; then
   current_release=$(nixos-version | sed -n 's/^\([0-9][0-9]\.[0-9][0-9]\).*/\1/p')

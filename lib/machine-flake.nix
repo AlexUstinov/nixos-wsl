@@ -33,11 +33,11 @@ in
       let
         settings = devbox.lib.resolveSettings (import ./settings.nix);
       in
-      if settings.platform == "wsl" then {
+      { devboxSettings = settings; } // (if settings.platform == "wsl" then {
         nixosConfigurations.default = devbox.lib.mkNixos settings;
       } else {
         homeConfigurations.default = devbox.lib.mkHome settings;
         packages.''${settings.system}.home-manager = home-manager.packages.''${settings.system}.home-manager;
-      };
+      });
   }
 ''

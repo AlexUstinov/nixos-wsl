@@ -5,21 +5,21 @@ repo=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd -P)
 cache_home=${XDG_CACHE_HOME:-"$HOME/.cache"}
 root=$(mktemp -d "${TMPDIR:-/tmp}/nix-devbox-test.XXXXXXXX")
 cleanup() {
-  rm -f "$root/home/config/nixos-wsl/settings.nix" \
-    "$root/home/config/nix-devbox/settings.nix" "$root/home/config/nix-devbox/git-name.txt" \
+  rm -f "$root/home/config/nix-devbox/settings.nix" "$root/home/config/nix-devbox/git-name.txt" \
     "$root/home/config/nix-devbox/flake.nix" \
     "$root/home/config/nix-devbox/flake.lock" "$root/settings-before" "$root/flake-before" \
     "$root/lock-before" "$root/invalid-settings" "$root/unmanaged/nix-devbox/flake.nix" \
     "$root/unmanaged-flake" "$root/checkout/setup.sh" "$root/checkout-link" \
-    "$root/home-output" "$root/wsl-output" "$root/home/wsl/nix-devbox/settings.nix" \
+    "$root/home-output" "$root/wsl-output" "$root/staged-drv" "$root/home/wsl/nix-devbox/settings.nix" \
     "$root/home/wsl/nix-devbox/flake.nix" "$root/home/wsl/nix-devbox/flake.lock" \
-    "$root/state-output" "$root/dependency-output" "$root/bin/nix" "$root/home/detection/config/nix-devbox/settings.nix" \
+    "$root/state-output" "$root/dependency-output" "$root/bin/nix" "$root/bin/systemctl" \
+    "$root/bin/systemd-escape" "$root/home/detection/config/nix-devbox/settings.nix" \
     "$root/home/detection/state/nix/profiles/home-manager" \
     "$root/home/detection/state/home-manager/profiles/home-manager" \
     "$root/home/detection/state/home-manager/gcroots/current-home" \
     "$root/home/detection/nix-state/profiles/per-user/$(id -un)/home-manager" \
     "$root/home/detection/nix-state/gcroots/per-user/$(id -un)/current-home"
-  if ! rmdir "$root/home/config/nixos-wsl" "$root/home/config/nix-devbox" "$root/home/config" \
+  if ! rmdir "$root/home/config/nix-devbox" "$root/home/config" \
     "$root/unmanaged/nix-devbox" "$root/unmanaged" "$root/checkout/nix-devbox" \
     "$root/checkout" "$root/home/wsl/nix-devbox" "$root/home/wsl" \
     "$root/home/detection/config/nix-devbox" "$root/home/detection/config" \
@@ -36,7 +36,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p "$root/home/config/nixos-wsl" "$root/home/config/nix-devbox" \
+mkdir -p "$root/home/config/nix-devbox" \
   "$root/unmanaged/nix-devbox" "$root/checkout/nix-devbox" "$root/home/wsl/nix-devbox"
 mkdir -p "$root/home/detection/config/nix-devbox" "$root/home/detection/state/nix/profiles" \
   "$root/home/detection/state/home-manager/profiles" "$root/home/detection/state/home-manager/gcroots" \
@@ -47,17 +47,26 @@ export TEST_REAL_NIX
 TEST_REAL_NIX=$(command -v nix)
 cat > "$root/bin/nix" <<'EOF'
 #!/usr/bin/env bash
+set -e
 unset NIX_STATE_DIR
+if [ -n "${TEST_STAGED_DRV:-}" ] && [ "${3:-}" = build ]; then
+  "$TEST_REAL_NIX" --extra-experimental-features 'nix-command flakes' eval --raw \
+    "$5.drvPath" > "$TEST_STAGED_DRV"
+fi
 if [ "${TEST_MUTATE_DEPENDENCY:-}" = yes ] && [ "${3:-}" = build ]; then
   "$TEST_REAL_NIX" "$@" || exit
   printf 'Changed User' > "$TEST_DEPENDENCY"
   exit
 fi
+if [ "${TEST_STOP_BEFORE_BUILD:-}" = yes ] && [ "${3:-}" = flake ] && [ "${4:-}" = check ]; then
+  printf 'Stopped before build for service detection test.\n' >&2
+  exit 1
+fi
 exec "$TEST_REAL_NIX" "$@"
 EOF
 chmod +x "$root/bin/nix"
 system=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr builtins.currentSystem)
-cat > "$root/home/config/nixos-wsl/settings.nix" <<EOF
+cat > "$root/home/config/nix-devbox/settings.nix" <<EOF
 {
   system = "$system";
   platform = "home";
@@ -79,7 +88,9 @@ settings="$root/home/config/nix-devbox/settings.nix"
 flake="$root/home/config/nix-devbox/flake.nix"
 lock="$root/home/config/nix-devbox/flake.lock"
 
-bash "$repo/setup.sh" | tee "$root/home-output"
+cp "$settings" "$root/settings-before"
+
+TEST_STAGED_DRV="$root/staged-drv" PATH="$root/bin:$PATH" bash "$repo/setup.sh" | tee "$root/home-output"
 grep -q 'Switch the home configuration' "$root/home-output"
 if grep -q 'nixos-rebuild switch' "$root/home-output"; then
   printf 'Standalone setup printed a NixOS switch command.\n' >&2
@@ -91,13 +102,17 @@ outputs=$(nix --extra-experimental-features 'nix-command flakes' eval --impure -
   in if f ? homeConfigurations && f ? packages && !(f ? nixosConfigurations)
      then "ok" else "unexpected"')
 test "$outputs" = ok
-cmp "$root/home/config/nixos-wsl/settings.nix" "$settings"
-cp "$settings" "$root/settings-before"
+published_drv=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
+  "$root/home/config/nix-devbox#homeConfigurations.default.activationPackage.drvPath")
+if [ "$(cat "$root/staged-drv")" != "$published_drv" ]; then
+  printf 'Staged derivation %s differs from published %s\n' "$(cat "$root/staged-drv")" "$published_drv" >&2
+  exit 1
+fi
+cmp "$root/settings-before" "$settings"
 cp "$lock" "$root/lock-before"
 printf '\n# stale generated configuration\n' >> "$flake"
 bash "$repo/setup.sh"
 cmp "$root/settings-before" "$settings"
-cmp "$root/home/config/nixos-wsl/settings.nix" "$settings"
 if grep -q '^# stale generated configuration$' "$flake"; then
   printf 'Setup did not refresh the generated flake.\n' >&2
   exit 1
@@ -141,6 +156,20 @@ cmp "$root/settings-before" "$settings"
 cmp "$root/flake-before" "$flake"
 cmp "$root/lock-before" "$lock"
 printf 'Fixture User' > "$TEST_DEPENDENCY"
+
+sed 's@builtins.readFile ./git-name.txt@builtins.getEnv "TEST_REVIEW_GIT_NAME"@' \
+  "$root/settings-before" > "$settings"
+if TEST_REVIEW_GIT_NAME='Fixture User' bash "$repo/setup.sh" > "$root/dependency-output" 2>&1; then
+  printf 'Setup unexpectedly accepted impure settings.\n' >&2
+  exit 1
+fi
+if ! grep -q 'pure flake evaluation' "$root/dependency-output"; then
+  cat "$root/dependency-output" >&2
+  exit 1
+fi
+cmp "$root/flake-before" "$flake"
+cmp "$root/lock-before" "$lock"
+cp "$root/settings-before" "$settings"
 
 printf '\ninvalid Nix syntax\n' >> "$settings"
 cp "$settings" "$root/invalid-settings"
@@ -203,6 +232,49 @@ for marker in \
   rm "$marker" "$root/home/detection/config/nix-devbox/settings.nix"
 done
 
+cat > "$root/bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = --user ] && [ "$2" = show ]; then
+  if [ "${TEST_USER_SERVICE:-}" = managed ]; then
+    printf 'ExecStart=home-manager-activation\n'
+  fi
+  exit 0
+fi
+if [ "$1" = --user ] && [ "$2" = --quiet ]; then
+  exit 0
+fi
+exit 1
+EOF
+cat > "$root/bin/systemd-escape" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$1"
+EOF
+chmod +x "$root/bin/systemctl" "$root/bin/systemd-escape"
+if [ "$(uname -s)" = Linux ]; then
+  for service in static managed; do
+    if XDG_CONFIG_HOME="$root/home/detection/config" \
+       XDG_STATE_HOME="$root/home/detection/state" \
+       NIX_STATE_DIR="$root/home/detection/nix-state" \
+       TEST_USER_SERVICE="$service" TEST_STOP_BEFORE_BUILD=yes \
+       PATH="$root/bin:$PATH" \
+       bash "$repo/setup.sh" > "$root/state-output" 2>&1; then
+      printf 'Service detection test unexpectedly completed setup.\n' >&2
+      exit 1
+    fi
+    if [ "$service" = static ]; then
+      grep -q 'Stopped before build for service detection test' "$root/state-output"
+      grep -q 'homeStateVersion' "$root/home/detection/config/nix-devbox/settings.nix"
+    else
+      grep -q 'Set the original homeStateVersion' "$root/state-output"
+      if grep -q 'homeStateVersion' "$root/home/detection/config/nix-devbox/settings.nix"; then
+        printf 'Setup invented a state version for a managed user service.\n' >&2
+        exit 1
+      fi
+    fi
+    rm "$root/home/detection/config/nix-devbox/settings.nix"
+  done
+fi
+
 if [ "$(uname -s)" = Linux ] && [ -e /run/WSL ] && [ -e /etc/NIXOS ]; then
   cat > "$root/home/wsl/nix-devbox/settings.nix" <<EOF
 {
@@ -217,7 +289,8 @@ if [ "$(uname -s)" = Linux ] && [ -e /run/WSL ] && [ -e /etc/NIXOS ]; then
   git = { name = "Fixture User"; email = "fixture@example.invalid"; };
 }
 EOF
-  XDG_CONFIG_HOME="$root/home/wsl" bash "$repo/setup.sh" | tee "$root/wsl-output"
+  XDG_CONFIG_HOME="$root/home/wsl" TEST_STAGED_DRV="$root/staged-drv" \
+    PATH="$root/bin:$PATH" bash "$repo/setup.sh" | tee "$root/wsl-output"
   grep -q 'nixos-rebuild switch' "$root/wsl-output"
   if grep -q 'Switch the home configuration' "$root/wsl-output"; then
     printf 'WSL setup printed a standalone home switch command.\n' >&2
@@ -229,6 +302,12 @@ EOF
     in if f ? nixosConfigurations && !(f ? homeConfigurations) && !(f ? packages)
        then "ok" else "unexpected"')
   test "$outputs" = ok
+  published_drv=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
+    "$root/home/wsl/nix-devbox#nixosConfigurations.default.config.system.build.toplevel.drvPath")
+  if [ "$(cat "$root/staged-drv")" != "$published_drv" ]; then
+    printf 'Staged derivation %s differs from published %s\n' "$(cat "$root/staged-drv")" "$published_drv" >&2
+    exit 1
+  fi
   git_name=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
     "$root/home/wsl/nix-devbox#nixosConfigurations.default.config.home-manager.users.fixture.programs.git.settings.user.name")
   test "$git_name" = "Fixture User"

@@ -100,9 +100,8 @@ switch command instead. macOS has not been tested on an actual device. Nixpkgs
 
 Settings live in `${XDG_CONFIG_HOME:-$HOME/.config}/nix-devbox/settings.nix`,
 outside the checkout. Setup creates the file only if absent; reruns never
-overwrite it. It copies settings from the previous `nixos-wsl` config directory
-if present, leaving the old file untouched. Setup refuses a config directory
-inside the checkout, including through a symlink.
+overwrite it. Setup refuses a config directory inside the checkout, including
+through a symlink.
 Set `configHome` to the same absolute path as `XDG_CONFIG_HOME` if using a
 nondefault config directory. Keep that environment variable consistent when
 running setup; Home Manager exports the selected path in its sessions.
@@ -146,7 +145,9 @@ use `git config --show-origin --get user.name` (and `user.email`) to inspect it.
 
 Settings and files in their directory may be copied into the readable Nix
 store. Do not put passwords, tokens or private keys there. Back up the local
-settings separately.
+settings separately. Settings must evaluate the same under pure flake
+evaluation; environment-dependent values and files outside the flake directory
+are not supported.
 
 ## Shell, containers and agents
 
@@ -184,7 +185,7 @@ generation. Home Manager activates through a system service; check its status
 if home activation fails, as switching is not transactional. On other
 platforms, the printed Home Manager command switches only the home configuration.
 
-To test setup migration, reruns and failure handling without activating a
+To test setup reruns and failure handling without activating a
 configuration, run `bash tests/setup.sh`. This builds in the Nix store.
 
 The `release` setting defaults to `26.11` and selects matching Nixpkgs and

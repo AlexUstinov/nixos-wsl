@@ -142,6 +142,9 @@ identity. A project flake may instead set `GIT_AUTHOR_NAME`,
 development shell; these environment variables take precedence while active.
 An existing `~/.gitconfig` can override Home Manager's XDG Git configuration:
 use `git config --show-origin --get user.name` (and `user.email`) to inspect it.
+Git LFS is installed with Git filters configured. LFS normally installs a
+pre-push hook when processing LFS files. If the hook is missing, run
+`git lfs install --local` inside the repository.
 
 Settings and files in their directory may be copied into the readable Nix
 store. Do not put passwords, tokens or private keys there. Back up the local

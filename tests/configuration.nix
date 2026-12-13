@@ -91,6 +91,8 @@ assert !integratedHome.programs.home-manager.enable && home.programs.home-manage
 assert integratedHome.home.stateVersion == settings.homeStateVersion;
 assert integratedHome.home.homeDirectory == home.home.homeDirectory;
 assert integratedHome.programs.git.settings == home.programs.git.settings;
+assert builtins.elem "git-lfs" (packageNames integratedHome);
+assert builtins.elem "git-lfs" (packageNames home);
 assert integratedHome.programs.zsh.oh-my-zsh == home.programs.zsh.oh-my-zsh;
 assert lib.all (name: builtins.elem name (packageNames integratedHome)) agents;
 assert !partial.agents.claudeCode && partial.agents.copilotCli && partial.agents.antigravityCli;
@@ -107,7 +109,7 @@ assert customConfig.home.sessionVariables.XDG_CONFIG_HOME == customConfig.xdg.co
 assert lib.hasInfix ''configHome = "/home/example/.custom-config";'' initial;
 assert lib.all (name: builtins.elem name (packageNames home)) agents;
 assert lib.all (name: !(builtins.elem name (packageNames withoutAgents))) agents;
-pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git ]; } ''
+pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git pkgs.git-lfs ]; } ''
   export HOME="$TMPDIR"
   export GIT_CONFIG_GLOBAL=${home.home.activationPackage}/home-files/.config/git/config
 
@@ -115,10 +117,20 @@ pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git ];
   test "$(git config --global user.email)" = ${lib.escapeShellArg settings.git.email}
 
   git init -q project
+  test "$(git config --global filter.lfs.required)" = true
+  git -C project lfs track '*.bin'
+  printf 'LFS fixture\n' > project/test.bin
+  git -C project add .gitattributes test.bin
+  test -x project/.git/hooks/pre-push
+  git -C project show :test.bin | grep -q '^version https://git-lfs.github.com/spec/v1$'
   git -C project config --local user.name "Project Author"
   git -C project config --local user.email "project@example.invalid"
   test "$(git -C project config user.name)" = "Project Author"
   test "$(git -C project config user.email)" = "project@example.invalid"
+  git -C project commit -qm fixture
+  git clone -q project cloned
+  test -x cloned/.git/hooks/pre-push
+  test "$(cat cloned/test.bin)" = "LFS fixture"
   export GIT_AUTHOR_NAME="Shell Author" GIT_AUTHOR_EMAIL="shell@example.invalid"
   case "$(git -C project var GIT_AUTHOR_IDENT)" in
     "Shell Author <shell@example.invalid> "*) ;;

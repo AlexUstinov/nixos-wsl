@@ -11,10 +11,25 @@ cleanup() {
     "$root/lock-before" "$root/invalid-settings" "$root/unmanaged/nix-devbox/flake.nix" \
     "$root/unmanaged-flake" "$root/checkout/setup.sh" "$root/checkout-link" \
     "$root/home-output" "$root/wsl-output" "$root/home/wsl/nix-devbox/settings.nix" \
-    "$root/home/wsl/nix-devbox/flake.nix" "$root/home/wsl/nix-devbox/flake.lock"
+    "$root/home/wsl/nix-devbox/flake.nix" "$root/home/wsl/nix-devbox/flake.lock" \
+    "$root/state-output" "$root/bin/nix" "$root/home/detection/config/nix-devbox/settings.nix" \
+    "$root/home/detection/state/nix/profiles/home-manager" \
+    "$root/home/detection/state/home-manager/profiles/home-manager" \
+    "$root/home/detection/state/home-manager/gcroots/current-home" \
+    "$root/home/detection/nix-state/profiles/per-user/$(id -un)/home-manager" \
+    "$root/home/detection/nix-state/gcroots/per-user/$(id -un)/current-home"
   if ! rmdir "$root/home/config/nixos-wsl" "$root/home/config/nix-devbox" "$root/home/config" \
     "$root/unmanaged/nix-devbox" "$root/unmanaged" "$root/checkout/nix-devbox" \
-    "$root/checkout" "$root/home/wsl/nix-devbox" "$root/home/wsl" "$root/home" "$root"; then
+    "$root/checkout" "$root/home/wsl/nix-devbox" "$root/home/wsl" \
+    "$root/home/detection/config/nix-devbox" "$root/home/detection/config" \
+    "$root/home/detection/state/nix/profiles" "$root/home/detection/state/nix" \
+    "$root/home/detection/state/home-manager/profiles" "$root/home/detection/state/home-manager/gcroots" \
+    "$root/home/detection/state/home-manager" "$root/home/detection/state" \
+    "$root/home/detection/nix-state/profiles/per-user/$(id -un)" \
+    "$root/home/detection/nix-state/profiles/per-user" "$root/home/detection/nix-state/profiles" \
+    "$root/home/detection/nix-state/gcroots/per-user/$(id -un)" \
+    "$root/home/detection/nix-state/gcroots/per-user" "$root/home/detection/nix-state/gcroots" \
+    "$root/home/detection/nix-state" "$root/home/detection" "$root/bin" "$root/home" "$root"; then
     printf 'Could not remove all setup test files under %s\n' "$root" >&2
   fi
 }
@@ -22,6 +37,19 @@ trap cleanup EXIT
 
 mkdir -p "$root/home/config/nixos-wsl" "$root/home/config/nix-devbox" \
   "$root/unmanaged/nix-devbox" "$root/checkout/nix-devbox" "$root/home/wsl/nix-devbox"
+mkdir -p "$root/home/detection/config/nix-devbox" "$root/home/detection/state/nix/profiles" \
+  "$root/home/detection/state/home-manager/profiles" "$root/home/detection/state/home-manager/gcroots" \
+  "$root/home/detection/nix-state/profiles/per-user/$(id -un)" \
+  "$root/home/detection/nix-state/gcroots/per-user/$(id -un)"
+mkdir -p "$root/bin"
+export TEST_REAL_NIX
+TEST_REAL_NIX=$(command -v nix)
+cat > "$root/bin/nix" <<'EOF'
+#!/usr/bin/env bash
+unset NIX_STATE_DIR
+exec "$TEST_REAL_NIX" "$@"
+EOF
+chmod +x "$root/bin/nix"
 system=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr builtins.currentSystem)
 cat > "$root/home/config/nixos-wsl/settings.nix" <<EOF
 {
@@ -123,6 +151,35 @@ if XDG_CONFIG_HOME="$root/checkout-link" bash "$root/checkout/setup.sh"; then
   exit 1
 fi
 test ! -e "$root/checkout/nix-devbox/settings.nix"
+
+for marker in \
+  "$root/home/detection/state/nix/profiles/home-manager" \
+  "$root/home/detection/state/home-manager/profiles/home-manager" \
+  "$root/home/detection/state/home-manager/gcroots/current-home" \
+  "$root/home/detection/nix-state/profiles/per-user/$(id -un)/home-manager" \
+  "$root/home/detection/nix-state/gcroots/per-user/$(id -un)/current-home"; do
+  touch "$marker"
+  if XDG_CONFIG_HOME="$root/home/detection/config" \
+     XDG_STATE_HOME="$root/home/detection/state" \
+     NIX_STATE_DIR="$root/home/detection/nix-state" \
+     PATH="$root/bin:$PATH" \
+     bash "$repo/setup.sh" > "$root/state-output" 2>&1; then
+    printf 'Setup unexpectedly accepted an unknown existing home state version.\n' >&2
+    exit 1
+  fi
+  if ! grep -q 'Set the original homeStateVersion' "$root/state-output"; then
+    cat "$root/state-output" >&2
+    exit 1
+  fi
+  test -f "$root/home/detection/config/nix-devbox/settings.nix"
+  grep -Fq "configHome = \"$root/home/detection/config\";" \
+    "$root/home/detection/config/nix-devbox/settings.nix"
+  if grep -q 'homeStateVersion' "$root/home/detection/config/nix-devbox/settings.nix"; then
+    printf 'Setup invented a state version for an existing home.\n' >&2
+    exit 1
+  fi
+  rm "$marker" "$root/home/detection/config/nix-devbox/settings.nix"
+done
 
 if [ "$(uname -s)" = Linux ] && [ -e /run/WSL ] && [ -e /etc/NIXOS ]; then
   cat > "$root/home/wsl/nix-devbox/settings.nix" <<EOF

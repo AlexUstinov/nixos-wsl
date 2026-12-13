@@ -116,7 +116,9 @@ For a new Home Manager environment, setup records the selected
 release as its initial state version. On NixOS-WSL, it attempts to read the
 existing system state version. These versions are stored locally and must not
 automatically change on upgrades. If an existing version cannot be determined,
-setup stops and asks you to enter it in the settings file.
+setup stops and asks you to enter it in the settings file. Detection is
+best-effort: if you have used Home Manager before, verify `homeStateVersion`
+against your original configuration even if setup detects no existing profile.
 
 For example:
 

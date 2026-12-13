@@ -88,10 +88,35 @@ if [ ! -e "$settings_file" ]; then
     fi
 
     export NIX_DEVBOX_HOME_STATE=
-    if [ -e "$HOME/.local/state/nix/profiles/home-manager" ] ||
-       [ -e "/nix/var/nix/profiles/per-user/$NIX_DEVBOX_USERNAME/home-manager" ] ||
-       [ -f "$config_root/home-manager/home.nix" ] ||
-       command -v home-manager >/dev/null 2>&1; then
+    state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
+    nix_state_dir=${NIX_STATE_DIR:-/nix/var/nix}
+    existing_home_manager=false
+    for marker in \
+      "$state_home/nix/profiles/home-manager" \
+      "$state_home/home-manager/profiles/home-manager" \
+      "$state_home/home-manager/gcroots/current-home" \
+      "$nix_state_dir/profiles/per-user/$NIX_DEVBOX_USERNAME/home-manager" \
+      "$nix_state_dir/gcroots/per-user/$NIX_DEVBOX_USERNAME/current-home" \
+      "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" \
+      "/etc/profiles/per-user/$NIX_DEVBOX_USERNAME/etc/profile.d/hm-session-vars.sh" \
+      "$config_root/home-manager/home.nix"; do
+      if [ -e "$marker" ] || [ -L "$marker" ]; then
+        existing_home_manager=true
+        break
+      fi
+    done
+    if [ "$existing_home_manager" = false ] && command -v home-manager >/dev/null 2>&1; then
+      existing_home_manager=true
+    fi
+    if [ "$existing_home_manager" = false ] && [ "$(uname -s)" = Linux ] &&
+       command -v systemctl >/dev/null 2>&1 && command -v systemd-escape >/dev/null 2>&1; then
+      service_user=$(systemd-escape "$NIX_DEVBOX_USERNAME")
+      if systemctl --quiet is-enabled "home-manager-$service_user.service" 2>/dev/null ||
+         systemctl --user --quiet is-enabled home-manager.service 2>/dev/null; then
+        existing_home_manager=true
+      fi
+    fi
+    if [ "$existing_home_manager" = true ]; then
       printf 'Existing Home Manager profile detected; set its homeStateVersion in %s.\n' "$settings_file" >&2
     else
       NIX_DEVBOX_HOME_STATE=$("${nix_cmd[@]}" eval --impure --raw --expr '
@@ -103,7 +128,6 @@ if [ ! -e "$settings_file" ]; then
             username = builtins.getEnv "NIX_DEVBOX_USERNAME";
             hostname = builtins.getEnv "NIX_DEVBOX_HOSTNAME";
             homeDirectory = builtins.getEnv "NIX_DEVBOX_HOME";
-            configHome = builtins.getEnv "NIX_DEVBOX_CONFIG_HOME";
           };
         in settings.release')
     fi
@@ -130,6 +154,7 @@ if [ ! -e "$settings_file" ]; then
         username = builtins.getEnv "NIX_DEVBOX_USERNAME";
         hostname = builtins.getEnv "NIX_DEVBOX_HOSTNAME";
         homeDirectory = builtins.getEnv "NIX_DEVBOX_HOME";
+        configHome = builtins.getEnv "NIX_DEVBOX_CONFIG_HOME";
         systemStateVersion = builtins.getEnv "NIX_DEVBOX_SYSTEM_STATE";
         homeStateVersion = builtins.getEnv "NIX_DEVBOX_HOME_STATE";
         gitName = builtins.getEnv "NIX_DEVBOX_GIT_NAME";

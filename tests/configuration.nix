@@ -72,6 +72,8 @@ let
   };
 in
 assert local.wsl.enable && local.wsl.ssh-agent.enable;
+assert local.nix.gc.automatic && local.nix.gc.dates == [ "weekly" ] && local.nix.gc.options == "--delete-older-than 14d";
+assert local.nix.settings.auto-optimise-store;
 assert local.wsl.defaultUser == settings.username;
 assert local.users.users.${settings.username}.home == settings.homeDirectory;
 assert restricted.security.sudo.wheelNeedsPassword;

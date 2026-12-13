@@ -9,7 +9,15 @@
   system.stateVersion = settings.systemStateVersion;
   networking.hostName = settings.hostname;
 
-  nix.settings.experimental-features = [ "nix-command" "flakes" ];
+  nix.settings = {
+    experimental-features = [ "nix-command" "flakes" ];
+    auto-optimise-store = true;
+  };
+  nix.gc = {
+    automatic = true;
+    dates = "weekly";
+    options = "--delete-older-than 14d";
+  };
   programs.nix-ld.enable = true;
   security.sudo.wheelNeedsPassword = true;
 

@@ -4,28 +4,97 @@ A flake-based NixOS-WSL system with Home Manager integrated into the system.
 The same home configuration runs standalone on other Linux systems and macOS;
 Windows uses WSL. Native Windows is not supported.
 
-## Get started
+## First-time setup on NixOS-WSL
 
-Install Nix first. On a fresh NixOS-WSL install, start a shell with Git and
-flake support, then clone and run setup:
+1. **Install NixOS-WSL** using the [official installation guide](https://nix-community.github.io/NixOS-WSL/install.html).
+   Open the distribution from PowerShell (replace `NixOS` if you chose another name):
 
-```bash
-nix --extra-experimental-features 'nix-command flakes' shell 'github:NixOS/nixpkgs/nixos-26.11#git'
-git clone https://github.com/AlexUstinov/nixos-wsl.git
-cd nixos-wsl
-bash ./setup.sh
-```
+   ```powershell
+   wsl -d NixOS
+   ```
 
-The same commands work on supported Linux and Apple Silicon macOS systems
-with Nix installed. Nixpkgs 26.11 no longer supports Intel macOS; that platform
-requires a separately selected compatible release and has not been validated
-here.
+2. **Set your Linux user's password** in the WSL shell. You will need it for
+   `sudo`; never put it in a Nix file.
 
-Setup creates machine-local settings, checks the repository, locks inputs and
-builds the configuration. On NixOS-WSL, one system build includes Home Manager;
-elsewhere, setup builds standalone Home Manager. Setup **does not activate**
-the configuration: review the printed switch command and warnings first.
-Existing home files may conflict; inspect and back them up before switching.
+   ```bash
+   passwd
+   ```
+
+3. **Start a shell with Git and an editor**, then clone into your Linux home
+   directory:
+
+   ```bash
+   nix --extra-experimental-features 'nix-command flakes' shell \
+     'github:NixOS/nixpkgs/nixos-26.11#git' \
+     'github:NixOS/nixpkgs/nixos-26.11#nano'
+   ```
+
+   In the new shell:
+
+   ```bash
+   cd "$HOME"
+   git clone https://github.com/AlexUstinov/nixos-wsl.git
+   cd nixos-wsl
+   ```
+
+4. **Create and build the configuration:**
+
+   ```bash
+   bash ./setup.sh
+   ```
+
+   Setup creates machine-local settings, checks the repository and builds the
+   system with Home Manager. It does **not** activate anything. If it cannot
+   determine an existing state version, it creates the settings file and stops;
+   enter the original version in the next step before rerunning setup.
+
+5. **Review and edit your settings:**
+
+   ```bash
+   nano "${XDG_CONFIG_HOME:-$HOME/.config}/nix-devbox/settings.nix"
+   ```
+
+   Set `git.name` and `git.email` if setup could not detect them, and add any
+   overrides you want. Keep the detected machine values and state versions; see
+   [Settings](#settings) for examples. If a state version is missing, find the
+   original value in your existing NixOS or Home Manager configuration; do not
+   guess. In nano, save with Ctrl+O, Enter, then exit with Ctrl+X.
+
+6. **Rebuild with your selections:**
+
+   ```bash
+   bash ./setup.sh
+   ```
+
+   Resolve any errors and review warnings before proceeding. In particular,
+   switching from unstable to stable can be a downgrade. Back up important
+   data and preserve a working system generation.
+
+7. **Switch system and home together.** First inspect existing home files for
+   conflicts (for example shell and Git configuration) and back them up.
+   Run the switch command printed by setup, or:
+
+   ```bash
+   sudo nixos-rebuild switch --option experimental-features 'nix-command flakes' \
+     --flake "${XDG_CONFIG_HOME:-$HOME/.config}/nix-devbox#default"
+   ```
+
+8. **Verify the result.** Check that the Home Manager service succeeded and
+   that Git uses the intended identity:
+
+   ```bash
+   systemctl status "home-manager-$(systemd-escape "$(id -un)").service" --no-pager
+   git config --show-origin --get user.name
+   git config --show-origin --get user.email
+   ```
+
+   Check Docker with `docker version` if using the default local backend.
+   New group membership requires a new login; restart WSL if needed.
+
+On other Linux systems and Apple Silicon macOS, install Nix, clone the
+repository and run `bash ./setup.sh`. Follow the printed standalone Home Manager
+switch command instead. macOS has not been tested on an actual device. Nixpkgs
+26.11 does not support Intel macOS; it requires a compatible release.
 
 ## Settings
 

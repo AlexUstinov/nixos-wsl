@@ -11,6 +11,7 @@
 
   nix.settings.experimental-features = [ "nix-command" "flakes" ];
   programs.nix-ld.enable = true;
+  security.sudo.wheelNeedsPassword = true;
 
   programs.zsh.enable = settings.loginShell == "zsh";
   users.users.${settings.username} = {

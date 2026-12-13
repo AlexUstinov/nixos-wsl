@@ -156,6 +156,7 @@ for Docker Desktop integration instead, and enable its WSL integration on
 Windows. NixOS-WSL adds the default user to the Docker group for that backend
 regardless of `dockerGroupAccess`. The two backends have separate images,
 containers and volumes; switching does not migrate or remove data.
+Sudo requires the user's password regardless of the Docker backend.
 
 Claude Code, GitHub Copilot CLI and Antigravity CLI are enabled by default on
 supported platforms as individually configurable unfree Nix packages. Sign in

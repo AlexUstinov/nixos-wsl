@@ -62,6 +62,10 @@ in
 assert local.wsl.enable && local.wsl.ssh-agent.enable;
 assert local.wsl.defaultUser == settings.username;
 assert local.users.users.${settings.username}.home == settings.homeDirectory;
+assert restricted.security.sudo.wheelNeedsPassword;
+assert lib.all (rule: !(builtins.elem "wheel" rule.groups)
+  || lib.all (command: !(builtins.elem "NOPASSWD" command.options)) rule.commands)
+  restricted.security.sudo.extraRules;
 assert local.virtualisation.docker.enable && !local.wsl.docker-desktop.enable;
 assert builtins.elem "docker" local.users.users.${settings.username}.extraGroups;
 assert !(builtins.elem "docker" restricted.users.users.${settings.username}.extraGroups);

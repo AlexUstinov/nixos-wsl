@@ -43,6 +43,12 @@
     ++ lib.optional settings.agents.copilotCli pkgs.github-copilot-cli
     ++ lib.optional settings.agents.antigravityCli pkgs.antigravity-cli;
 
+  programs.direnv = {
+    enable = true;
+    enableBashIntegration = true;
+    enableZshIntegration = true;
+    nix-direnv.enable = true;
+  };
   programs.gh.enable = true;
   programs.home-manager.enable = settings.platform == "home";
 }

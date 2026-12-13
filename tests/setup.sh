@@ -5,34 +5,7 @@ repo=$(CDPATH= cd -P "$(dirname "$0")/.." && pwd -P)
 cache_home=${XDG_CACHE_HOME:-"$HOME/.cache"}
 root=$(mktemp -d "${TMPDIR:-/tmp}/nix-devbox-test.XXXXXXXX")
 cleanup() {
-  rm -f "$root/home/config/nix-devbox/settings.nix" "$root/home/config/nix-devbox/git-name.txt" \
-    "$root/home/config/nix-devbox/flake.nix" \
-    "$root/home/config/nix-devbox/flake.lock" "$root/settings-before" "$root/flake-before" \
-    "$root/lock-before" "$root/invalid-settings" "$root/unmanaged/nix-devbox/flake.nix" \
-    "$root/unmanaged-flake" "$root/checkout/setup.sh" "$root/checkout-link" \
-    "$root/home-output" "$root/wsl-output" "$root/staged-drv" "$root/home/wsl/nix-devbox/settings.nix" \
-    "$root/home/wsl/nix-devbox/flake.nix" "$root/home/wsl/nix-devbox/flake.lock" \
-    "$root/state-output" "$root/dependency-output" "$root/bin/nix" "$root/bin/systemctl" \
-    "$root/bin/systemd-escape" "$root/home/detection/config/nix-devbox/settings.nix" \
-    "$root/home/detection/state/nix/profiles/home-manager" \
-    "$root/home/detection/state/home-manager/profiles/home-manager" \
-    "$root/home/detection/state/home-manager/gcroots/current-home" \
-    "$root/home/detection/nix-state/profiles/per-user/$(id -un)/home-manager" \
-    "$root/home/detection/nix-state/gcroots/per-user/$(id -un)/current-home"
-  if ! rmdir "$root/home/config/nix-devbox" "$root/home/config" \
-    "$root/unmanaged/nix-devbox" "$root/unmanaged" "$root/checkout/nix-devbox" \
-    "$root/checkout" "$root/home/wsl/nix-devbox" "$root/home/wsl" \
-    "$root/home/detection/config/nix-devbox" "$root/home/detection/config" \
-    "$root/home/detection/state/nix/profiles" "$root/home/detection/state/nix" \
-    "$root/home/detection/state/home-manager/profiles" "$root/home/detection/state/home-manager/gcroots" \
-    "$root/home/detection/state/home-manager" "$root/home/detection/state" \
-    "$root/home/detection/nix-state/profiles/per-user/$(id -un)" \
-    "$root/home/detection/nix-state/profiles/per-user" "$root/home/detection/nix-state/profiles" \
-    "$root/home/detection/nix-state/gcroots/per-user/$(id -un)" \
-    "$root/home/detection/nix-state/gcroots/per-user" "$root/home/detection/nix-state/gcroots" \
-    "$root/home/detection/nix-state" "$root/home/detection" "$root/bin" "$root/home" "$root"; then
-    printf 'Could not remove all setup test files under %s\n' "$root" >&2
-  fi
+  rm -rf -- "$root"
 }
 trap cleanup EXIT
 

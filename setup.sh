@@ -162,29 +162,42 @@ if [ ! -e "$settings_file" ]; then
   printf 'Created %s. Edit it to override repository defaults.\n' "$settings_file"
 fi
 
-cp "$settings_file" "$stage/settings-source.nix"
 mkdir "$stage/flake"
 cp -R "$config_dir/." "$stage/flake/"
 export NIX_DEVBOX_SETTINGS="$settings_file"
+export NIX_DEVBOX_SETTINGS_JSON="$stage/settings.json"
 settings_expr='
   let devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
   in devbox.lib.resolveSettings (import (builtins.toPath (builtins.getEnv "NIX_DEVBOX_SETTINGS")))'
 "${nix_cmd[@]}" eval --impure --json --expr "$settings_expr" > "$stage/settings.json"
 
-platform=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).platform")
-system=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).system")
-config_home=$("${nix_cmd[@]}" eval --impure --raw --expr "($settings_expr).configHome")
+settings_fields=$("${nix_cmd[@]}" eval --impure --raw --expr '
+  let s = builtins.fromJSON (builtins.readFile (builtins.toPath (builtins.getEnv "NIX_DEVBOX_SETTINGS_JSON")));
+  in builtins.concatStringsSep "\n" [
+    s.platform
+    s.system
+    (if s.homeStateVersion == null then "" else s.homeStateVersion)
+    (if s.systemStateVersion == null then "" else s.systemStateVersion)
+    (if s.git.name == null || s.git.email == null then "missing" else "configured")
+    (if s.system == "x86_64-darwin" && builtins.compareVersions s.release "26.11" >= 0 then "yes" else "no")
+    s.release
+    (if builtins.match "[^\n]*" s.configHome != null then s.configHome else "")
+  ] + "\n"')
+{
+  IFS= read -r platform
+  IFS= read -r system
+  IFS= read -r home_state
+  IFS= read -r system_state
+  IFS= read -r identity
+  IFS= read -r intel_unsupported
+  IFS= read -r release
+  IFS= read -r config_home
+} <<< "$settings_fields"
+
 if [ ! -d "$config_home" ] || [ "$(CDPATH= cd -P "$config_home" && pwd -P)" != "$config_root" ]; then
   printf 'Set configHome in %s to the current config directory: %s\n' "$settings_file" "$config_root" >&2
   exit 1
 fi
-home_state=$("${nix_cmd[@]}" eval --impure --raw --expr \
-  "let s = ($settings_expr); in if s.homeStateVersion == null then \"\" else s.homeStateVersion")
-system_state=$("${nix_cmd[@]}" eval --impure --raw --expr \
-  "let s = ($settings_expr); in if s.systemStateVersion == null then \"\" else s.systemStateVersion")
-identity=$("${nix_cmd[@]}" eval --impure --raw --expr \
-  "let s = ($settings_expr); in if s.git.name == null || s.git.email == null then \"missing\" else \"configured\"")
-
 if [ -z "$home_state" ]; then
   printf 'Set the original homeStateVersion in %s before continuing.\n' "$settings_file" >&2
   exit 1
@@ -198,13 +211,9 @@ if [ "$platform" = wsl ] && [ -z "$system_state" ]; then
   printf 'Set the original systemStateVersion in %s before continuing.\n' "$settings_file" >&2
   exit 1
 fi
-if [ "$system" = x86_64-darwin ]; then
-  intel_unsupported=$("${nix_cmd[@]}" eval --impure --raw --expr \
-    "let s = ($settings_expr); in if builtins.compareVersions s.release \"26.11\" >= 0 then \"yes\" else \"no\"")
-  if [ "$intel_unsupported" = yes ]; then
-    printf 'Nixpkgs 26.11 dropped Intel macOS support. Select a supported release and branch in %s before continuing.\n' "$settings_file" >&2
-    exit 1
-  fi
+if [ "$intel_unsupported" = yes ]; then
+  printf 'Nixpkgs 26.11 dropped Intel macOS support. Select a supported release and branch in %s before continuing.\n' "$settings_file" >&2
+  exit 1
 fi
 if [ "$identity" = missing ]; then
   printf 'Git identity is incomplete. Set git.name and git.email in %s before committing.\n' "$settings_file" >&2
@@ -213,7 +222,7 @@ fi
 "${nix_cmd[@]}" eval --impure --raw --expr '
   let
     devbox = builtins.getFlake (builtins.getEnv "NIX_DEVBOX_REPO");
-    settings = devbox.lib.resolveSettings (import (builtins.toPath (builtins.getEnv "NIX_DEVBOX_SETTINGS")));
+    settings = builtins.fromJSON (builtins.readFile (builtins.toPath (builtins.getEnv "NIX_DEVBOX_SETTINGS_JSON")));
   in devbox.lib.renderMachineFlake { repo = builtins.getEnv "NIX_DEVBOX_REPO"; inherit settings; }' > "$stage/flake/flake.nix"
 
 dirty=$(git -C "$repo" status --porcelain --untracked-files=no)
@@ -243,7 +252,7 @@ else
   "${nix_cmd[@]}" build --no-link "$stage/flake#homeConfigurations.default.activationPackage"
 fi
 
-if ! cmp -s "$settings_file" "$stage/settings-source.nix"; then
+if ! cmp -s "$settings_file" "$stage/flake/settings.nix"; then
   printf 'Settings changed during setup; rerun setup to validate the new values.\n' >&2
   exit 1
 fi
@@ -262,15 +271,8 @@ mv "$stage/flake/flake.lock" "$config_dir/flake.lock"
 
 if [ "$platform" = wsl ] && command -v nixos-version >/dev/null 2>&1; then
   current_release=$(nixos-version | sed -n 's/^\([0-9][0-9]\.[0-9][0-9]\).*/\1/p')
-  if [ -n "$current_release" ]; then
-    export NIX_DEVBOX_CURRENT_RELEASE="$current_release"
-    downgrade=$("${nix_cmd[@]}" eval --impure --raw --expr "
-      let s = ($settings_expr);
-      in if builtins.compareVersions s.release (builtins.getEnv \"NIX_DEVBOX_CURRENT_RELEASE\") < 0
-         then \"yes\" else \"no\"")
-    if [ "$downgrade" = yes ]; then
-      printf 'Warning: the selected NixOS release is older than the running system. Review downgrade and rollback risks before switching.\n' >&2
-    fi
+  if [ -n "$current_release" ] && [[ "$release" < "$current_release" ]]; then
+    printf 'Warning: the selected NixOS release is older than the running system. Review downgrade and rollback risks before switching.\n' >&2
   fi
 fi
 

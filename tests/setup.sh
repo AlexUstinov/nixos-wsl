@@ -12,9 +12,7 @@ trap cleanup EXIT
 mkdir -p "$root/home/config/nix-devbox" \
   "$root/unmanaged/nix-devbox" "$root/checkout/nix-devbox" "$root/home/wsl/nix-devbox"
 mkdir -p "$root/home/detection/config/nix-devbox" "$root/home/detection/state/nix/profiles" \
-  "$root/home/detection/state/home-manager/profiles" "$root/home/detection/state/home-manager/gcroots" \
-  "$root/home/detection/nix-state/profiles/per-user/$(id -un)" \
-  "$root/home/detection/nix-state/gcroots/per-user/$(id -un)"
+  "$root/home/detection/state/home-manager/profiles" "$root/home/detection/state/home-manager/gcroots"
 mkdir -p "$root/bin"
 export TEST_REAL_NIX
 TEST_REAL_NIX=$(command -v nix)
@@ -176,35 +174,6 @@ if XDG_CONFIG_HOME="$root/checkout-link" bash "$root/checkout/setup.sh"; then
 fi
 test ! -e "$root/checkout/nix-devbox/settings.nix"
 
-for marker in \
-  "$root/home/detection/state/nix/profiles/home-manager" \
-  "$root/home/detection/state/home-manager/profiles/home-manager" \
-  "$root/home/detection/state/home-manager/gcroots/current-home" \
-  "$root/home/detection/nix-state/profiles/per-user/$(id -un)/home-manager" \
-  "$root/home/detection/nix-state/gcroots/per-user/$(id -un)/current-home"; do
-  touch "$marker"
-  if XDG_CONFIG_HOME="$root/home/detection/config" \
-     XDG_STATE_HOME="$root/home/detection/state" \
-     NIX_STATE_DIR="$root/home/detection/nix-state" \
-     PATH="$root/bin:$PATH" \
-     bash "$repo/setup.sh" > "$root/state-output" 2>&1; then
-    printf 'Setup unexpectedly accepted an unknown existing home state version.\n' >&2
-    exit 1
-  fi
-  if ! grep -q 'Set the original homeStateVersion' "$root/state-output"; then
-    cat "$root/state-output" >&2
-    exit 1
-  fi
-  test -f "$root/home/detection/config/nix-devbox/settings.nix"
-  grep -Fq "configHome = \"$root/home/detection/config\";" \
-    "$root/home/detection/config/nix-devbox/settings.nix"
-  if grep -q 'homeStateVersion' "$root/home/detection/config/nix-devbox/settings.nix"; then
-    printf 'Setup invented a state version for an existing home.\n' >&2
-    exit 1
-  fi
-  rm "$marker" "$root/home/detection/config/nix-devbox/settings.nix"
-done
-
 cat > "$root/bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = --user ] && [ "$2" = show ]; then
@@ -223,13 +192,69 @@ cat > "$root/bin/systemd-escape" <<'EOF'
 printf '%s\n' "$1"
 EOF
 chmod +x "$root/bin/systemctl" "$root/bin/systemd-escape"
+
+export TEST_DETECTION_USER="nix-devbox-test-${root##*.}"
+if [ -e "/etc/profiles/per-user/$TEST_DETECTION_USER" ] ||
+   [ -L "/etc/profiles/per-user/$TEST_DETECTION_USER" ]; then
+  printf 'Detection fixture username already has a system profile.\n' >&2
+  exit 1
+fi
+mkdir -p "$root/detection-bin" \
+  "$root/home/detection/nix-state/profiles/per-user/$TEST_DETECTION_USER" \
+  "$root/home/detection/nix-state/gcroots/per-user/$TEST_DETECTION_USER"
+for command in bash git uname hostname dirname mkdir mktemp rm ln cp awk nixos-option; do
+  if command -v "$command" >/dev/null 2>&1; then
+    ln -s "$(command -v "$command")" "$root/detection-bin/$command"
+  fi
+done
+ln -s "$root/bin/nix" "$root/bin/systemctl" "$root/bin/systemd-escape" "$root/detection-bin/"
+cat > "$root/detection-bin/id" <<'EOF'
+#!/usr/bin/env bash
+if [ "$#" -eq 1 ] && [ "$1" = -un ]; then
+  printf '%s\n' "$TEST_DETECTION_USER"
+else
+  printf 'Unexpected id arguments in detection test.\n' >&2
+  exit 1
+fi
+EOF
+chmod +x "$root/detection-bin/id"
+
+for marker in \
+  "$root/home/detection/state/nix/profiles/home-manager" \
+  "$root/home/detection/state/home-manager/profiles/home-manager" \
+  "$root/home/detection/state/home-manager/gcroots/current-home" \
+  "$root/home/detection/nix-state/profiles/per-user/$TEST_DETECTION_USER/home-manager" \
+  "$root/home/detection/nix-state/gcroots/per-user/$TEST_DETECTION_USER/current-home"; do
+  touch "$marker"
+  if XDG_CONFIG_HOME="$root/home/detection/config" \
+     XDG_STATE_HOME="$root/home/detection/state" \
+     NIX_STATE_DIR="$root/home/detection/nix-state" \
+     PATH="$root/detection-bin" \
+     bash "$repo/setup.sh" > "$root/state-output" 2>&1; then
+    printf 'Setup unexpectedly accepted an unknown existing home state version.\n' >&2
+    exit 1
+  fi
+  if ! grep -q 'Set the original homeStateVersion' "$root/state-output"; then
+    cat "$root/state-output" >&2
+    exit 1
+  fi
+  test -f "$root/home/detection/config/nix-devbox/settings.nix"
+  grep -Fq "configHome = \"$root/home/detection/config\";" \
+    "$root/home/detection/config/nix-devbox/settings.nix"
+  if grep -q 'homeStateVersion' "$root/home/detection/config/nix-devbox/settings.nix"; then
+    printf 'Setup invented a state version for an existing home.\n' >&2
+    exit 1
+  fi
+  rm "$marker" "$root/home/detection/config/nix-devbox/settings.nix"
+done
+
 if [ "$(uname -s)" = Linux ]; then
   for service in static managed; do
     if XDG_CONFIG_HOME="$root/home/detection/config" \
        XDG_STATE_HOME="$root/home/detection/state" \
        NIX_STATE_DIR="$root/home/detection/nix-state" \
        TEST_USER_SERVICE="$service" TEST_STOP_BEFORE_BUILD=yes \
-       PATH="$root/bin:$PATH" \
+       PATH="$root/detection-bin" \
        bash "$repo/setup.sh" > "$root/state-output" 2>&1; then
       printf 'Service detection test unexpectedly completed setup.\n' >&2
       exit 1

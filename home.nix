@@ -42,5 +42,5 @@
     ++ lib.optional settings.agents.antigravityCli pkgs.antigravity-cli;
 
   programs.gh.enable = true;
-  programs.home-manager.enable = true;
+  programs.home-manager.enable = settings.platform == "home";
 }

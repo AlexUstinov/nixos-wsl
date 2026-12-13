@@ -1,6 +1,19 @@
-{ lib, pkgs, settings, mkNixos, mkHome, resolveSettings, renderMachineFlake }:
+{ lib, pkgs, mkNixos, mkHome, resolveSettings, renderMachineFlake }:
 
 let
+  settings = {
+    system = "x86_64-linux";
+    platform = "wsl";
+    hostname = "nixos";
+    username = "example";
+    homeDirectory = "/home/example";
+    systemStateVersion = "26.11";
+    homeStateVersion = "26.11";
+    git = {
+      name = "Example User";
+      email = "user@example.invalid";
+    };
+  };
   local = (mkNixos (settings // {
     dockerBackend = "local";
     dockerGroupAccess = true;
@@ -16,12 +29,14 @@ let
   })).config;
   zsh = (mkNixos (settings // { loginShell = "zsh"; })).config;
   home = (mkHome (settings // {
+    platform = "home";
     agents = {
       claudeCode = true;
       copilotCli = true;
       antigravityCli = true;
     };
   })).config;
+  integratedHome = local.home-manager.users.${settings.username};
   withoutAgents = (mkHome (settings // {
     agents = {
       claudeCode = false;
@@ -55,6 +70,13 @@ assert builtins.elem settings.username desktop.users.groups.docker.members;
 assert local.users.users.${settings.username}.shell == pkgs.bashInteractive;
 assert zsh.users.users.${settings.username}.shell == pkgs.zsh;
 assert home.programs.bash.enable && home.programs.zsh.enable;
+assert local.home-manager.useGlobalPkgs && local.home-manager.useUserPackages;
+assert !integratedHome.programs.home-manager.enable && home.programs.home-manager.enable;
+assert integratedHome.home.stateVersion == settings.homeStateVersion;
+assert integratedHome.home.homeDirectory == home.home.homeDirectory;
+assert integratedHome.programs.git.settings == home.programs.git.settings;
+assert integratedHome.programs.zsh.oh-my-zsh == home.programs.zsh.oh-my-zsh;
+assert lib.all (name: builtins.elem name (packageNames integratedHome)) agents;
 assert !partial.agents.claudeCode && partial.agents.copilotCli && partial.agents.antigravityCli;
 assert !invalid.success;
 assert lib.hasInfix "git+file:///tmp/dev%20box" linuxFlake;
@@ -78,6 +100,11 @@ pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git ];
   git -C project config --local user.email "project@example.invalid"
   test "$(git -C project config user.name)" = "Project Author"
   test "$(git -C project config user.email)" = "project@example.invalid"
+  export GIT_AUTHOR_NAME="Shell Author" GIT_AUTHOR_EMAIL="shell@example.invalid"
+  case "$(git -C project var GIT_AUTHOR_IDENT)" in
+    "Shell Author <shell@example.invalid> "*) ;;
+    *) exit 1 ;;
+  esac
 
   touch "$out"
 ''

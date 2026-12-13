@@ -9,15 +9,19 @@ cleanup() {
     "$root/config/nix-devbox/settings.nix" "$root/config/nix-devbox/flake.nix" \
     "$root/config/nix-devbox/flake.lock" "$root/settings-before" "$root/flake-before" \
     "$root/lock-before" "$root/invalid-settings" "$root/unmanaged/nix-devbox/flake.nix" \
-    "$root/unmanaged-flake"
+    "$root/unmanaged-flake" "$root/checkout/setup.sh" "$root/checkout-link" \
+    "$root/home-output" "$root/wsl-output" "$root/wsl/nix-devbox/settings.nix" \
+    "$root/wsl/nix-devbox/flake.nix" "$root/wsl/nix-devbox/flake.lock"
   if ! rmdir "$root/config/nixos-wsl" "$root/config/nix-devbox" "$root/config" \
-    "$root/unmanaged/nix-devbox" "$root/unmanaged" "$root/home" "$root"; then
+    "$root/unmanaged/nix-devbox" "$root/unmanaged" "$root/checkout/nix-devbox" \
+    "$root/checkout" "$root/wsl/nix-devbox" "$root/wsl" "$root/home" "$root"; then
     printf 'Could not remove all setup test files under %s\n' "$root" >&2
   fi
 }
 trap cleanup EXIT
 
-mkdir -p "$root/home" "$root/config/nixos-wsl" "$root/unmanaged/nix-devbox"
+mkdir -p "$root/home" "$root/config/nixos-wsl" "$root/config/nix-devbox" \
+  "$root/unmanaged/nix-devbox" "$root/checkout/nix-devbox" "$root/wsl/nix-devbox"
 system=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr builtins.currentSystem)
 cat > "$root/config/nixos-wsl/settings.nix" <<EOF
 {
@@ -39,7 +43,18 @@ settings="$root/config/nix-devbox/settings.nix"
 flake="$root/config/nix-devbox/flake.nix"
 lock="$root/config/nix-devbox/flake.lock"
 
-bash "$repo/setup.sh"
+bash "$repo/setup.sh" | tee "$root/home-output"
+grep -q 'Switch the home configuration' "$root/home-output"
+if grep -q 'nixos-rebuild switch' "$root/home-output"; then
+  printf 'Standalone setup printed a NixOS switch command.\n' >&2
+  exit 1
+fi
+export TEST_FLAKE="$root/config/nix-devbox"
+outputs=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr '
+  let f = builtins.getFlake (builtins.getEnv "TEST_FLAKE");
+  in if f ? homeConfigurations && f ? packages && !(f ? nixosConfigurations)
+     then "ok" else "unexpected"')
+test "$outputs" = ok
 cmp "$root/config/nixos-wsl/settings.nix" "$settings"
 cp "$settings" "$root/settings-before"
 cp "$lock" "$root/lock-before"
@@ -94,4 +109,47 @@ if XDG_CONFIG_HOME="$root/unmanaged" bash "$repo/setup.sh"; then
 fi
 cmp "$root/unmanaged-flake" "$root/unmanaged/nix-devbox/flake.nix"
 test ! -e "$root/unmanaged/nix-devbox/settings.nix"
+
+cp "$repo/setup.sh" "$root/checkout/setup.sh"
+if XDG_CONFIG_HOME="$root/checkout" bash "$root/checkout/setup.sh"; then
+  printf 'Setup unexpectedly allowed settings inside the checkout.\n' >&2
+  exit 1
+fi
+test ! -e "$root/checkout/nix-devbox/settings.nix"
+ln -s "$root/checkout" "$root/checkout-link"
+if XDG_CONFIG_HOME="$root/checkout-link" bash "$root/checkout/setup.sh"; then
+  printf 'Setup unexpectedly allowed a symlink into the checkout.\n' >&2
+  exit 1
+fi
+test ! -e "$root/checkout/nix-devbox/settings.nix"
+
+if [ "$(uname -s)" = Linux ] && [ -e /run/WSL ] && [ -e /etc/NIXOS ]; then
+  cat > "$root/wsl/nix-devbox/settings.nix" <<EOF
+{
+  system = "$system";
+  platform = "wsl";
+  hostname = "fixture";
+  username = "fixture";
+  homeDirectory = "/home/fixture";
+  systemStateVersion = "26.11";
+  homeStateVersion = "25.05";
+  git = { name = "Fixture User"; email = "fixture@example.invalid"; };
+}
+EOF
+  XDG_CONFIG_HOME="$root/wsl" bash "$repo/setup.sh" | tee "$root/wsl-output"
+  grep -q 'nixos-rebuild switch' "$root/wsl-output"
+  if grep -q 'Switch the home configuration' "$root/wsl-output"; then
+    printf 'WSL setup printed a standalone home switch command.\n' >&2
+    exit 1
+  fi
+  export TEST_FLAKE="$root/wsl/nix-devbox"
+  outputs=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --raw --expr '
+    let f = builtins.getFlake (builtins.getEnv "TEST_FLAKE");
+    in if f ? nixosConfigurations && !(f ? homeConfigurations) && !(f ? packages)
+       then "ok" else "unexpected"')
+  test "$outputs" = ok
+  git_name=$(nix --extra-experimental-features 'nix-command flakes' eval --raw \
+    "$root/wsl/nix-devbox#nixosConfigurations.default.config.home-manager.users.fixture.programs.git.settings.user.name")
+  test "$git_name" = "Fixture User"
+fi
 printf 'Setup integration tests passed.\n'

@@ -21,10 +21,17 @@ case "$config_root" in
 esac
 config_dir="$config_root/nix-devbox"
 legacy_settings="$config_root/nixos-wsl/settings.nix"
-settings_file="$config_dir/settings.nix"
 nix_cmd=(nix --extra-experimental-features 'nix-command flakes')
 
 mkdir -p "$config_dir"
+config_dir=$(CDPATH= cd -P "$config_dir" && pwd -P)
+case "$config_dir/" in
+  "$repo/"*)
+    printf 'Refusing to store machine settings inside the checkout: %s\n' "$config_dir" >&2
+    exit 1
+    ;;
+esac
+settings_file="$config_dir/settings.nix"
 if [ -e "$config_dir/flake.nix" ] &&
    ! grep -q '^# Managed by nix-devbox setup\. Edit settings\.nix instead\.$' "$config_dir/flake.nix"; then
   printf 'Refusing to overwrite an unmanaged flake: %s\n' "$config_dir/flake.nix" >&2
@@ -198,9 +205,10 @@ if [ -n "$dirty" ]; then
 else
   "${nix_cmd[@]}" flake update devbox --flake "$stage"
 fi
-"${nix_cmd[@]}" build --no-link "$stage#homeConfigurations.default.activationPackage"
 if [ "$platform" = wsl ]; then
   "${nix_cmd[@]}" build --no-link "$stage#nixosConfigurations.default.config.system.build.toplevel"
+else
+  "${nix_cmd[@]}" build --no-link "$stage#homeConfigurations.default.activationPackage"
 fi
 
 if ! cmp -s "$settings_file" "$stage/settings.nix"; then
@@ -227,8 +235,9 @@ fi
 
 printf '\nConfiguration built successfully. Settings: %s\n' "$settings_file"
 if [ "$platform" = wsl ]; then
-  printf 'Switch the system after reviewing the migration:\n  sudo nixos-rebuild switch --option experimental-features %q --flake %q\n' \
+  printf 'Switch the system and home after reviewing the migration and checking for file conflicts:\n  sudo nixos-rebuild switch --option experimental-features %q --flake %q\n' \
     'nix-command flakes' "$config_dir#default"
+else
+  printf 'Switch the home configuration after checking for file conflicts:\n  nix --extra-experimental-features %q run %q -- switch --flake %q\n' \
+    'nix-command flakes' "$config_dir#home-manager" "$config_dir#default"
 fi
-printf 'Switch the home configuration after checking for file conflicts:\n  nix --extra-experimental-features %q run %q -- switch --flake %q\n' \
-  'nix-command flakes' "$config_dir#home-manager" "$config_dir#default"

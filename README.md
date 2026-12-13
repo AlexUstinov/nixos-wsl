@@ -1,8 +1,8 @@
 # Nix dev box
 
-A flake-based NixOS-WSL system and standalone Home Manager configuration.
-The same setup workflow builds the home configuration on other Linux systems
-and macOS; Windows uses WSL. Native Windows is not supported.
+A flake-based NixOS-WSL system with Home Manager integrated into the system.
+The same home configuration runs standalone on other Linux systems and macOS;
+Windows uses WSL. Native Windows is not supported.
 
 ## Get started
 
@@ -22,23 +22,24 @@ requires a separately selected compatible release and has not been validated
 here.
 
 Setup creates machine-local settings, checks the repository, locks inputs and
-builds the home configuration. On NixOS-WSL it also builds the system.
-It **does not activate** either configuration: review the printed switch
-commands and any warnings first. Existing Home Manager files may conflict;
-inspect and back them up before switching.
+builds the configuration. On NixOS-WSL, one system build includes Home Manager;
+elsewhere, setup builds standalone Home Manager. Setup **does not activate**
+the configuration: review the printed switch command and warnings first.
+Existing home files may conflict; inspect and back them up before switching.
 
 ## Settings
 
 Settings live in `${XDG_CONFIG_HOME:-$HOME/.config}/nix-devbox/settings.nix`,
 outside the checkout. Setup creates the file only if absent; reruns never
 overwrite it. It copies settings from the previous `nixos-wsl` config directory
-if present, leaving the old file untouched.
+if present, leaving the old file untouched. Setup refuses a config directory
+inside the checkout, including through a symlink.
 
 The file contains machine-specific values and any overrides you choose.
 Everything else inherits the current defaults in [lib/settings.nix](lib/settings.nix),
 including options added in future updates. A changed repository default affects
 machines that have not overridden it. Remove an override to inherit its default.
-For a new standalone Home Manager environment, setup records the selected
+For a new Home Manager environment, setup records the selected
 release as its initial state version. On NixOS-WSL, it attempts to read the
 existing system state version. These versions are stored locally and must not
 automatically change on upgrades. If an existing version cannot be determined,
@@ -99,6 +100,13 @@ managed machine flake and its checkout input, then checks and builds before
 replacing the generated files. It does not update unchanged package inputs
 or alter your settings. An uncommitted checkout produces a non-reproducible
 lock; commit the changes and rerun setup to pin the commit.
+
+On NixOS-WSL, the printed `nixos-rebuild switch` command activates both system
+and home and requires administrator privileges. Home-only changes also use
+this command; Nix reuses unchanged build results. Roll back using a system
+generation. Home Manager activates through a system service; check its status
+if home activation fails, as switching is not transactional. On other
+platforms, the printed Home Manager command switches only the home configuration.
 
 To test setup migration, reruns and failure handling without activating a
 configuration, run `bash tests/setup.sh`. This builds in the Nix store.

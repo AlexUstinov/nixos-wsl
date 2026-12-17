@@ -18,6 +18,7 @@ in
 
     inputs = {
       nixpkgs.url = ${lib.strings.escapeNixString nixpkgsUrl};
+      nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
       home-manager = {
         url = ${lib.strings.escapeNixString homeManagerUrl};
         inputs.nixpkgs.follows = "nixpkgs";
@@ -25,6 +26,7 @@ in
       devbox = {
         url = ${lib.strings.escapeNixString repoUrl};
         inputs.nixpkgs.follows = "nixpkgs";
+        inputs.nixpkgs-unstable.follows = "nixpkgs-unstable";
         inputs.home-manager.follows = "home-manager";
       };
     };

@@ -107,6 +107,7 @@ pins=$(nix --extra-experimental-features 'nix-command flakes' eval --impure --ra
     before = builtins.fromJSON (builtins.readFile (builtins.getEnv "TEST_LOCK_BEFORE"));
     after = builtins.fromJSON (builtins.readFile (builtins.getEnv "TEST_LOCK_AFTER"));
   in if before.nodes.nixpkgs.locked == after.nodes.nixpkgs.locked
+        && before.nodes.nixpkgs-unstable.locked == after.nodes.nixpkgs-unstable.locked
         && before.nodes.home-manager.locked == after.nodes.home-manager.locked
      then "unchanged" else "changed"')
 test "$pins" = unchanged

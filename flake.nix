@@ -3,6 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-26.11";
+    nixpkgs-unstable.url = "github:nixos/nixpkgs/nixpkgs-unstable";
     nixos-wsl = {
       url = "github:nix-community/nixos-wsl";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -14,7 +15,7 @@
   };
 
   outputs =
-    { nixpkgs, nixos-wsl, home-manager, ... }:
+    { nixpkgs, nixpkgs-unstable, nixos-wsl, home-manager, ... }:
     let
       lib = nixpkgs.lib;
       allowedUnfree = [
@@ -23,7 +24,7 @@
         "github-copilot-cli"
       ];
       allowUnfreePredicate = package: builtins.elem (lib.getName package) allowedUnfree;
-      mkPkgs = system: import nixpkgs {
+      mkPkgs = input: system: import input {
         inherit system;
         config = { inherit allowUnfreePredicate; };
       };
@@ -37,7 +38,9 @@
       renderMachineFlake = import ./lib/machine-flake.nix { inherit lib; };
       initialSettings = import ./lib/initial-settings.nix { inherit lib; };
       mkNixos = overrides:
-        let hostSettings = resolveSettings overrides;
+        let
+          hostSettings = resolveSettings overrides;
+          pkgsUnstable = mkPkgs nixpkgs-unstable hostSettings.system;
         in
         assert lib.assertMsg (hostSettings.systemStateVersion != null)
           "Set systemStateVersion in your machine-local settings before building NixOS.";
@@ -54,7 +57,10 @@
               home-manager = {
                 useGlobalPkgs = true;
                 useUserPackages = true;
-                extraSpecialArgs.settings = hostSettings;
+                extraSpecialArgs = {
+                  settings = hostSettings;
+                  inherit pkgsUnstable;
+                };
                 users.${hostSettings.username} = import ./home.nix;
               };
             }
@@ -62,13 +68,18 @@
           ];
         };
       mkHome = overrides:
-        let homeSettings = resolveSettings overrides;
+        let
+          homeSettings = resolveSettings overrides;
+          pkgsUnstable = mkPkgs nixpkgs-unstable homeSettings.system;
         in
         assert lib.assertMsg (homeSettings.homeStateVersion != null)
           "Set homeStateVersion in your machine-local settings before building Home Manager.";
         home-manager.lib.homeManagerConfiguration {
-          pkgs = mkPkgs homeSettings.system;
-          extraSpecialArgs.settings = homeSettings;
+          pkgs = mkPkgs nixpkgs homeSettings.system;
+          extraSpecialArgs = {
+            settings = homeSettings;
+            inherit pkgsUnstable;
+          };
           modules = [ ./home.nix ];
         };
     in
@@ -78,7 +89,8 @@
       };
       checks.x86_64-linux.configuration = import ./tests/configuration.nix {
         inherit lib mkNixos mkHome resolveSettings renderMachineFlake initialSettings;
-        pkgs = mkPkgs "x86_64-linux";
+        pkgs = mkPkgs nixpkgs "x86_64-linux";
+        pkgsUnstable = mkPkgs nixpkgs-unstable "x86_64-linux";
       };
     };
 }

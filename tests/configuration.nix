@@ -1,4 +1,4 @@
-{ lib, pkgs, mkNixos, mkHome, resolveSettings, renderMachineFlake, initialSettings }:
+{ lib, pkgs, pkgsUnstable, mkNixos, mkHome, resolveSettings, renderMachineFlake, initialSettings }:
 
 let
   settings = {
@@ -46,6 +46,11 @@ let
   })).config;
   packageNames = config: map lib.getName config.home.packages;
   agents = [ "claude-code" "github-copilot-cli" "antigravity-cli" ];
+  unstableAgents = [
+    pkgsUnstable.claude-code
+    pkgsUnstable.github-copilot-cli
+    pkgsUnstable.antigravity-cli
+  ];
   withoutGit = (mkHome (settings // { git = { }; })).config;
   customConfig = (mkHome (settings // {
     platform = "home";
@@ -100,10 +105,13 @@ assert builtins.elem "git-lfs" (packageNames integratedHome);
 assert builtins.elem "git-lfs" (packageNames home);
 assert integratedHome.programs.zsh.oh-my-zsh == home.programs.zsh.oh-my-zsh;
 assert lib.all (name: builtins.elem name (packageNames integratedHome)) agents;
+assert lib.all (pkg: builtins.elem pkg integratedHome.home.packages) unstableAgents;
 assert !partial.agents.claudeCode && partial.agents.copilotCli && partial.agents.antigravityCli;
 assert !invalid.success;
 assert lib.hasInfix "git+file:///tmp/dev%20box" linuxFlake;
 assert lib.hasInfix "nixos-26.11" linuxFlake;
+assert lib.hasInfix "nixpkgs-unstable" linuxFlake;
+assert lib.hasInfix ''inputs.nixpkgs-unstable.follows = "nixpkgs-unstable";'' linuxFlake;
 assert lib.hasInfix "nixpkgs-26.11" macFlake;
 assert lib.hasInfix "nixpkgs-26.05-darwin" customFlake;
 assert withoutGit.programs.git.settings.user.useConfigOnly;
@@ -113,6 +121,7 @@ assert customConfig.xdg.configHome == "${settings.homeDirectory}/.custom-config"
 assert customConfig.home.sessionVariables.XDG_CONFIG_HOME == customConfig.xdg.configHome;
 assert lib.hasInfix ''configHome = "/home/example/.custom-config";'' initial;
 assert lib.all (name: builtins.elem name (packageNames home)) agents;
+assert lib.all (pkg: builtins.elem pkg home.home.packages) unstableAgents;
 assert lib.all (name: !(builtins.elem name (packageNames withoutAgents))) agents;
 pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git pkgs.git-lfs ]; } ''
   export HOME="$TMPDIR"

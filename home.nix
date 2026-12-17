@@ -1,4 +1,4 @@
-{ lib, pkgs, settings, ... }:
+{ lib, pkgs, pkgsUnstable, settings, ... }:
 
 {
   imports = [
@@ -39,9 +39,9 @@
       procps
       strace
     ])
-    ++ lib.optional settings.agents.claudeCode pkgs.claude-code
-    ++ lib.optional settings.agents.copilotCli pkgs.github-copilot-cli
-    ++ lib.optional settings.agents.antigravityCli pkgs.antigravity-cli;
+    ++ lib.optional settings.agents.claudeCode pkgsUnstable.claude-code
+    ++ lib.optional settings.agents.copilotCli pkgsUnstable.github-copilot-cli
+    ++ lib.optional settings.agents.antigravityCli pkgsUnstable.antigravity-cli;
 
   programs.direnv = {
     enable = true;

@@ -176,9 +176,11 @@ containers and volumes; switching does not migrate or remove data.
 Sudo requires the user's password regardless of the Docker backend.
 
 Claude Code, GitHub Copilot CLI and Antigravity CLI are enabled by default on
-supported platforms as individually configurable unfree Nix packages. Sign in
-separately. On other platforms their defaults are disabled; enabling an
-unsupported package fails during the build rather than silently skipping it.
+supported platforms as individually configurable unfree Nix packages pulled from
+a dedicated `nixpkgs-unstable` input (while the rest of the system stays on the
+configured stable release). Sign in separately. On other platforms their
+defaults are disabled; enabling an unsupported package fails during the build
+rather than silently skipping it.
 
 ## Updates and switching
 
@@ -202,10 +204,11 @@ The `release` setting defaults to `26.11` and selects matching Nixpkgs and
 Home Manager release branches. `nixpkgsBranch` optionally overrides the
 Nixpkgs branch for a platform or release. Changing these settings updates the
 corresponding inputs on the next setup. To refresh existing package pins
-without changing release, run the following and then rerun setup:
+without changing release, run the following and then rerun setup (or pass only
+`nixpkgs-unstable` to refresh just the coding agents):
 
 ```bash
-nix --extra-experimental-features 'nix-command flakes' flake update nixpkgs home-manager \
+nix --extra-experimental-features 'nix-command flakes' flake update nixpkgs nixpkgs-unstable home-manager \
   --flake "${XDG_CONFIG_HOME:-$HOME/.config}/nix-devbox"
 bash ./setup.sh
 ```

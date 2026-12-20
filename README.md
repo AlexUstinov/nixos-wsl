@@ -182,6 +182,12 @@ configured stable release). Sign in separately. On other platforms their
 defaults are disabled; enabling an unsupported package fails during the build
 rather than silently skipping it.
 
+On Linux, enabling Antigravity CLI also adds read-file sandbox grants for
+`/nix/store` and `/run/current-system/sw` to `~/.gemini/config/config.json`
+during Home Manager activation. Existing settings and grants are preserved.
+This workaround can be removed once `google-antigravity/antigravity-cli#1753`
+is fixed upstream.
+
 ## Updates and switching
 
 After updating the checkout, run `bash ./setup.sh` again. It refreshes the

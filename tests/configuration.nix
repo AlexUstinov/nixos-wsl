@@ -44,6 +44,7 @@ let
       antigravityCli = false;
     };
   })).config;
+  antigravityActivation = home.home.activation.antigravityNixSandboxGrants.data;
   packageNames = config: map lib.getName config.home.packages;
   agents = [ "claude-code" "github-copilot-cli" "antigravity-cli" ];
   unstableAgents = [
@@ -123,6 +124,8 @@ assert lib.hasInfix ''configHome = "/home/example/.custom-config";'' initial;
 assert lib.all (name: builtins.elem name (packageNames home)) agents;
 assert lib.all (pkg: builtins.elem pkg home.home.packages) unstableAgents;
 assert lib.all (name: !(builtins.elem name (packageNames withoutAgents))) agents;
+assert !(withoutAgents.home.activation ? antigravityNixSandboxGrants);
+assert integratedHome.home.activation ? antigravityNixSandboxGrants;
 pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git pkgs.git-lfs ]; } ''
   export HOME="$TMPDIR"
   export GIT_CONFIG_GLOBAL=${home.home.activationPackage}/home-files/.config/git/config
@@ -194,6 +197,38 @@ pkgs.runCommand "devbox-configuration-check" { nativeBuildInputs = [ pkgs.git pk
     _nix_refresh_gcroots
   )
   test -z "$empty_out"
+
+  (
+    export HOME="$TMPDIR/antigravity-home"
+    cfg="$HOME/.gemini/config/config.json"
+    mkdir -p "$HOME"
+    DRY_RUN= bash -eu -o pipefail -c ${lib.escapeShellArg antigravityActivation}
+    test ! -e "$cfg"
+    bash -eu -o pipefail -c ${lib.escapeShellArg antigravityActivation}
+    test "$(stat -c %a "$cfg")" = 600
+    ${pkgs.jq}/bin/jq -e '
+      .userSettings.globalPermissionGrants.allow == [
+        "read_file(/nix/store)", "read_file(/run/current-system/sw)"
+      ]
+    ' "$cfg" >/dev/null
+    printf '%s\n' '{"unrelated":true,"userSettings":{"globalPermissionGrants":{"allow":["read_file(/nix/store)","command(example)"],"deny":["read_file(/private)"]}}}' > "$cfg"
+    bash -eu -o pipefail -c ${lib.escapeShellArg antigravityActivation}
+    ${pkgs.jq}/bin/jq -e '
+      .unrelated and .userSettings.globalPermissionGrants == {
+        allow: ["command(example)", "read_file(/nix/store)", "read_file(/run/current-system/sw)"],
+        deny: ["read_file(/private)"]
+      }
+    ' "$cfg" >/dev/null
+    before=$(stat -c %i "$cfg")
+    bash -eu -o pipefail -c ${lib.escapeShellArg antigravityActivation}
+    test "$(stat -c %i "$cfg")" = "$before"
+    printf '%s\n' '{invalid' > "$cfg"
+    if bash -eu -o pipefail -c ${lib.escapeShellArg antigravityActivation} 2>/dev/null; then
+      exit 1
+    fi
+    test "$(cat "$cfg")" = '{invalid'
+    test -z "$(find "$(dirname "$cfg")" -name '.config.json.*' -print)"
+  )
 
   touch "$out"
 ''

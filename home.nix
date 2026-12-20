@@ -74,4 +74,38 @@
   };
   programs.gh.enable = true;
   programs.home-manager.enable = settings.platform == "home";
+
+  # TODO: Remove once google-antigravity/antigravity-cli#1753 is fixed upstream
+  # (sbox does not bind-mount /nix on NixOS, breaking both the Nix-packaged CLI
+  # and the VS Code extension's ~/.gemini/bin/agy).
+  home.activation.antigravityNixSandboxGrants =
+    lib.mkIf (pkgs.stdenv.hostPlatform.isLinux && settings.agents.antigravityCli) (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        (
+          cfg="$HOME/.gemini/config/config.json"
+          if [[ -v DRY_RUN ]]; then
+            echo "Would ensure /nix/store and /run/current-system/sw read_file grants in $cfg"
+          else
+            mkdir -p "$(dirname "$cfg")"
+            if [ ! -f "$cfg" ]; then
+              (umask 077; printf '{}\n' > "$cfg")
+            fi
+            tmp="$(mktemp "$(dirname "$cfg")/.config.json.XXXXXX")"
+            trap 'rm -f "$tmp"' EXIT
+            chmod 600 "$tmp"
+            ${pkgs.jq}/bin/jq '
+              .userSettings.globalPermissionGrants.allow = (
+                ((.userSettings.globalPermissionGrants.allow // []) + [
+                  "read_file(/nix/store)",
+                  "read_file(/run/current-system/sw)"
+                ]) | unique
+              )
+            ' "$cfg" > "$tmp"
+            if ! cmp -s "$cfg" "$tmp"; then
+              mv "$tmp" "$cfg"
+            fi
+          fi
+        )
+      ''
+    );
 }
